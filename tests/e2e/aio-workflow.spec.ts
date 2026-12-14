@@ -679,11 +679,11 @@ test("editing the title to a generic label updates the quality checklist", async
   await expect(
     page.getByTestId("publication-readiness-issue").filter({ hasText: "未裏付けの数値" }).first(),
   ).toContainText("「約」「目安」だけでは裏付けにならない");
-  await expect(page.getByRole("heading", { name: "参照元" })).toBeVisible();
-  await expect(page.getByLabel("参照元").getByRole("link", { name: "Reference page" })).toHaveAttribute(
-    "href",
-    "https://example.com/reference",
-  );
+  await expect(page.getByRole("article").getByRole("heading", { name: "参考資料・出典" })).toBeVisible();
+  await expect(page.getByRole("article").getByLabel("参考資料・出典")).toContainText("Reference page");
+  await expect(
+    page.getByRole("article").getByLabel("参考資料・出典").getByRole("link", { name: "参照ページ" }),
+  ).toHaveAttribute("href", "https://example.com/reference");
   await expect(
     page.getByTestId("quality-check-failed").filter({ hasText: "見出しの企画性" }),
   ).toContainText("修正先: 本文HTML。まず/次に型の見出し");
@@ -736,7 +736,7 @@ test("editing the title to a generic label updates the quality checklist", async
   await page.getByTestId("draft-preview-tab").click();
   await expect(
     page.getByTestId("quality-check-failed").filter({ hasText: "AI風の汎用表現" }),
-  ).toContainText("修正先: 本文HTML。「近年」「重要です」「わかりやすく解説」などの汎用表現を削り");
+  ).toContainText("修正先: 本文HTML。「近年」「一般的に」「わかりやすく解説」などの汎用表現を削り");
   await expect(
     page.getByTestId("quality-check-failed").filter({ hasText: "AI風の汎用表現" }),
   ).toContainText("参照元の事実、一次情報、判断基準、現場例へ置き換えます");
@@ -759,7 +759,7 @@ test("editing the title to a generic label updates the quality checklist", async
   ).toContainText("判断軸、失敗例、比較観点");
   await expect(
     page.getByTestId("quality-check-failed").filter({ hasText: "各セクションの濃さ" }),
-  ).toContainText("数字、現場例、判断基準、失敗例、費用、期間、出典");
+  ).toContainText("数字、現場例、判断基準、失敗例、費用、期間、条件");
   await page.getByTestId("quality-improve-regenerate-button").click();
   await expect(page.getByTestId("article-regeneration-instruction")).toHaveValue(
     /タイトルが汎用的です/,
@@ -771,7 +771,7 @@ test("editing the title to a generic label updates the quality checklist", async
     /修正方針: 冒頭400字以内で、結論、定義、読者が最初に判断すべきこと/,
   );
   await expect(page.getByTestId("article-regeneration-instruction")).toHaveValue(
-    /修正方針: 近年、重要です、一般的に、多くの場合、注目されています、わかりやすく解説/,
+    /修正方針: 近年、一般的に、多くの場合、注目されています、わかりやすく解説/,
   );
   await expect(page.getByTestId("article-regeneration-instruction")).toHaveValue(
     /fast-paced digital landscape[\s\S]*unlock the potential/,
@@ -874,7 +874,7 @@ test("source digestion quality checks explain how to edit pasted inputs", async 
     /修正方針: 一次情報を丸写しせず、事実と条件は保って読者向けの判断材料/,
   );
   await expect(page.getByTestId("article-regeneration-instruction")).toHaveValue(
-    /修正方針: 参照情報を丸写しせず、事実関係は保って出典注記/,
+    /修正方針: 参照情報を丸写しせず、事実関係は保って定義、条件、注意点として再構成する。参照元の機関名や資料名は本文に書かず、sourcesに入れる。/,
   );
   await expect(page.getByTestId("article-regeneration-instruction")).toHaveValue(
     /修正方針: 競合文を写さず、競合の主張を比較材料/,
@@ -3197,6 +3197,85 @@ test("copy fallback failure cleans up the temporary textarea", async ({ page }) 
   await expect(
     page.getByRole("article").getByRole("heading", { name: "AIO Content Operations Guide" }),
   ).toBeVisible();
+  expect(errors()).toEqual([]);
+});
+
+test("12/14 paste format: the edit tab copies the whole article and edits 参考資料・出典 labels", async ({ page }) => {
+  const errors = collectUnexpectedBrowserErrors(page);
+  const completed = createCompletedGenerationJob();
+  const referenceUrl = "https://example.com/reference";
+  completed.draft!.images = [];
+  completed.draft!.editedBodyHtml =
+    "<h2>資金繰りの確認</h2><p>中小企業庁の資料によると、計画を先に作る必要があります。</p>" +
+    "<table><thead><tr><th>比較軸</th><th>融資</th><th>ファクタリング</th></tr></thead>" +
+    "<tbody><tr><td>入金時期</td><td>審査後</td><td>早い</td></tr></tbody></table>";
+  completed.draft!.aiResult = {
+    ...completed.draft!.aiResult,
+    sources: [
+      {
+        url: referenceUrl,
+        publisher: "中小企業庁",
+        title: "経営改善計画策定支援",
+        usage_notes: "計画策定の条件を確認した。",
+      },
+    ],
+  };
+  const calls = await mockCommonApiRoutes(page, completed);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => localStorage.setItem("dec14-copy", text) },
+    });
+  });
+  await login(page);
+  await page.getByTestId("reference-text-0").fill("経営改善計画の策定支援を確認します。");
+  await page.getByTestId("article-primary-button").click();
+
+  const article = page.getByRole("article");
+  await expect(article.getByRole("heading", { name: "資金繰りの確認" })).toBeVisible();
+  await expect(article.getByRole("heading", { name: "よくある質問（FAQ）" })).toBeVisible();
+  await expect(article.getByLabel("参考資料・出典")).toContainText("中小企業庁「経営改善計画策定支援」");
+  await expect(article.getByLabel("参考資料・出典").getByRole("link", { name: "参照ページ" })).toHaveAttribute(
+    "href",
+    referenceUrl,
+  );
+  await expect(article).not.toContainText("計画策定の条件を確認した。");
+  await expect(article.locator("thead th").first()).toHaveAttribute("style", /background-color:#1e3a5f/);
+  await expect(page.getByTestId("preview-source-list")).toContainText("中小企業庁「経営改善計画策定支援」");
+
+  await page.getByTestId("draft-edit-tab").click();
+  await expect(page.getByTestId("draft-body-html-note")).toContainText("この欄は本文だけです");
+  await expect(page.getByTestId("draft-body-html-textarea")).not.toHaveValue(/aio-faq-block|aio-source-block/);
+  await expect(page.getByTestId("draft-source-name-notice")).toContainText("中小企業庁");
+  await expect(page.getByTestId("draft-source-name-notice")).toContainText("制度名・申請先・相談窓口");
+  await expect(page.getByTestId("draft-source-publisher-0")).toHaveValue("中小企業庁");
+  await page.getByTestId("draft-source-title-0").fill("経営改善計画策定支援事業");
+  await expect(page.getByTestId("draft-source-preview-0")).toHaveText("中小企業庁「経営改善計画策定支援事業」");
+
+  await page.getByTestId("copy-full-article-html-button").click();
+  await expect(page.getByTestId("editor-copy-status")).toContainText("記事全体のHTMLをコピーしました。");
+  const copied = await page.evaluate(() => localStorage.getItem("dec14-copy") ?? "");
+  const bodyIndex = copied.indexOf("資金繰りの確認");
+  const faqIndex = copied.indexOf("<h2>よくある質問（FAQ）</h2>");
+  const sourceIndex = copied.indexOf("<h2>参考資料・出典</h2>");
+  expect(bodyIndex).toBeGreaterThanOrEqual(0);
+  expect(faqIndex).toBeGreaterThan(bodyIndex);
+  expect(sourceIndex).toBeGreaterThan(faqIndex);
+  expect(copied).toContain(
+    `<p>中小企業庁「経営改善計画策定支援事業」<br />（<a href="${referenceUrl}" target="_blank" rel="noopener noreferrer">参照ページ</a>）</p>`,
+  );
+  expect(copied).toContain('<div class="aio-table-scroll" style="overflow:auto;');
+  expect(copied).not.toContain("計画策定の条件を確認した。");
+
+  await page.getByTestId("save-draft-button").click();
+  await expect.poll(() => calls.saveDraft).toBe(1);
+  expect(calls.lastSavedDraft).toMatchObject({
+    aiResult: {
+      sources: [{ url: referenceUrl, publisher: "中小企業庁", title: "経営改善計画策定支援事業" }],
+    },
+  });
+  await page.getByTestId("draft-preview-tab").click();
+  await expect(article.getByLabel("参考資料・出典")).toContainText("中小企業庁「経営改善計画策定支援事業」");
   expect(errors()).toEqual([]);
 });
 

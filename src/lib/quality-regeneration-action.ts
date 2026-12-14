@@ -51,7 +51,7 @@ export function qualityRegenerationAction(checkId: string) {
   }
 
   if (checkId === "generic-opening-density") {
-    return "冒頭400字以内の近年、重要です、本記事では等を削り、参照情報、一次情報、現場で見た条件、読者の判断材料から書き出す。";
+    return "冒頭400字以内の近年、一般的に、本記事では等を削り、参照情報、一次情報、現場で見た条件、読者の判断材料から書き出す。";
   }
 
   if (checkId === "generic-ending-frame") {
@@ -59,15 +59,19 @@ export function qualityRegenerationAction(checkId: string) {
   }
 
   if (checkId === "generic-phrases") {
-    return "近年、重要です、一般的に、多くの場合、注目されています、わかりやすく解説、効率化につながります、品質向上につながります、today's fast-paced digital landscape、today's rapidly evolving landscape、comprehensive guide、delve into、navigate the complexities、unlock the potential、in conclusion、it is worth noting that、at the end of the day等の汎用句を削り、参照元の事実、一次情報、固有名詞、現場例、判断基準に置き換える。";
+    return "近年、一般的に、多くの場合、注目されています、わかりやすく解説、効率化につながります、品質向上につながります、today's fast-paced digital landscape、today's rapidly evolving landscape、comprehensive guide、delve into、navigate the complexities、unlock the potential、in conclusion、it is worth noting that、at the end of the day等の汎用句を削り、参照元の事実、一次情報、固有名詞、現場例、判断基準に置き換える。";
   }
 
   if (checkId === "verbose-ai-phrasing") {
-    return "することができます、することが重要です等の冗長な述語を、確認します、分けます、できます等の短い動詞に直し、主語と判断を明確にする。";
+    return "することができます、することが可能です等の冗長な述語を、確認します、分けます、できます等の短い動詞に直し、主語と判断を明確にする。";
   }
 
-  if (checkId === "repetitive-necessity-phrasing") {
-    return "必要があります、必要です等の反復を減らし、必要性だけでつながず、現場で起きた事実、判断条件、例外、次の行動へ言い換える。";
+  if (checkId === "repeated-expression") {
+    return "重要です、必要があります等の自然な表現は使ってよいが、同じ言い回しや語尾を近い文で繰り返さず、条件、理由、次の行動を示す別の言い方に一部を言い換える。";
+  }
+
+  if (checkId === "abstract-noun-ending") {
+    return "〜が焦点です、〜が論点です、〜が鍵です型の抽象名詞で締める文を、読者が確認・判断・行動することを動詞で書く文に直す（例: 支払い予定が焦点です → 支払いがいつ発生するかを確認する必要があります）。主語と述語を明確にし、読み返さずに理解できる日本語にする。";
   }
 
   if (checkId === "sentence-variety") {
@@ -111,11 +115,11 @@ export function qualityRegenerationAction(checkId: string) {
   }
 
   if (checkId === "editorial-evidence") {
-    return "入力で確認できる具体的な経験、判断基準、失敗/リスク、体制・費用・期間、出典注記を複数種類入れる。";
+    return "入力で確認できる具体的な経験、判断基準、失敗/リスク、体制・費用・期間、条件・注意点を複数種類入れる。";
   }
 
   if (checkId === "section-specificity") {
-    return "薄いH2/H3に、数字、現場例、判断基準、失敗/注意点、体制・費用・期間、出典のうち2つ以上を足す。";
+    return "薄いH2/H3に、数字、現場例、判断基準、失敗/注意点、体制・費用・期間、条件のうち2つ以上を足す。";
   }
 
   if (checkId === "structured-elements") {
@@ -151,7 +155,7 @@ export function qualityRegenerationAction(checkId: string) {
   }
 
   if (checkId === "reference-info-digestion") {
-    return "参照情報を丸写しせず、事実関係は保って出典注記、条件、注意点として再構成する。";
+    return "参照情報を丸写しせず、事実関係は保って定義、条件、注意点として再構成する。参照元の機関名や資料名は本文に書かず、sourcesに入れる。";
   }
 
   if (checkId === "competitor-insight-reflection") {
@@ -179,11 +183,11 @@ export function qualityRegenerationAction(checkId: string) {
   }
 
   if (checkId === "source-awareness") {
-    return "未確認情報を断定せず、出典、参照元、照合状況、未確認の扱いを本文に明記する。";
+    return "未確認情報を断定せず、照合状況や未確認の扱いを本文に明記する。出典の機関名や資料名は本文に書かず、sourcesに入れる。";
   }
 
   if (checkId === "source-url-presence") {
-    return "本文末尾または該当箇所に、読者が確認できる出典URLや参照元リンクを残す。";
+    return "記事で使った参照URLをsourcesに入れ、機関名をpublisher、資料名をtitleに分ける。本文には出典リンクや参考資料セクションを書かない。";
   }
 
   if (checkId.startsWith("faq-")) {

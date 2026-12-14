@@ -1,0 +1,644 @@
+import * as cheerio from "cheerio";
+import type { ArticleDraft, SourceItem } from "@/types/aio";
+import {
+  canonicalSourceUrlKey,
+  isUnusableFetchedSourceUrl,
+  normalizeSourceUrl,
+  unusableFetchedSourceUrlKeys,
+} from "@/lib/source-url";
+
+/** Heading of the tool-managed source list at the end of the article. */
+export const SOURCE_SECTION_HEADING = "参考資料・出典";
+/** Link text of each source. The URL itself is opened by the link. */
+export const SOURCE_LINK_LABEL = "参照ページ";
+
+const MAX_COLLECTED_SOURCES = 8;
+
+export type RenderableSource = {
+  url: string;
+  publisher: string;
+  title: string;
+  usageNotes: string;
+  /**
+   * declared: aiResult.sources. fallback: registered references of a draft without usable
+   * declarations. absorbed: a source list written in the body.
+   */
+  origin: "declared" | "fallback" | "absorbed";
+  /** Index in aiResult.sources, or null for fallback and absorbed entries. */
+  declaredIndex: number | null;
+  /** True when publisher and title were set explicitly (AI output or editor), so no guessing applies. */
+  explicitLabel: boolean;
+};
+
+export type AbsorbedSourceItem = {
+  url: string;
+  publisher: string;
+  title: string;
+};
+
+type FetchedSourceLike = {
+  url: string;
+  title?: string;
+  ok: boolean;
+  evidenceUsable?: boolean;
+};
+
+export type SourceCollectionInput = {
+  declaredSources: Array<Partial<SourceItem>>;
+  fetchedReferences: FetchedSourceLike[];
+  fetchedCompetitors: FetchedSourceLike[];
+  inputReferenceUrls: string[];
+  inputCompetitorUrls: string[];
+  competitorResearchUrls: string[];
+};
+
+export function draftSourceInput(draft: ArticleDraft): SourceCollectionInput {
+  return {
+    declaredSources: draft.aiResult.sources ?? [],
+    fetchedReferences: draft.fetchedReferences ?? [],
+    fetchedCompetitors: draft.fetchedCompetitors ?? [],
+    inputReferenceUrls: (draft.inputPayload.references ?? []).map((source) => source.url ?? ""),
+    inputCompetitorUrls: (draft.inputPayload.competitors ?? []).map((source) => source.url ?? ""),
+    competitorResearchUrls: (draft.competitorResearch?.insights ?? []).map((insight) => insight.url ?? ""),
+  };
+}
+
+export function collectRenderableSources(draft: ArticleDraft) {
+  return collectRenderableSourcesFromInput(draftSourceInput(draft));
+}
+
+/**
+ * Sources listed in 参考資料・出典. Registered competitor articles are not sources of the
+ * article, so a URL registered only as a competitor is never listed.
+ */
+export function collectRenderableSourcesFromInput(input: SourceCollectionInput): RenderableSource[] {
+  const unusableKeys = unusableFetchedSourceUrlKeys([
+    ...input.fetchedReferences,
+    ...input.fetchedCompetitors,
+  ]);
+  const excludedKeys = competitorOnlySourceKeys(input);
+  const isListable = (url: string) => {
+    const key = canonicalSourceUrlKey(url);
+    return Boolean(url) && !unusableKeys.has(key) && !excludedKeys.has(key);
+  };
+
+  const declared = input.declaredSources
+    .map((source, index) => declaredRenderableSource(source, index))
+    .filter((source) => isListable(source.url));
+  const legacyFallback = [
+    ...input.fetchedReferences
+      .filter((source) => source.ok && source.evidenceUsable !== false)
+      .map((source) => fallbackRenderableSource(source.url, source.title ?? "")),
+    ...input.inputReferenceUrls
+      .filter((url) => !isUnusableFetchedSourceUrl(url, unusableKeys))
+      .map((url) => fallbackRenderableSource(url, "")),
+  ].filter((source) => isListable(source.url));
+
+  // New drafts declare the sources that support the article. Drafts without usable
+  // declarations keep the registered reference URLs as their source list.
+  return uniqueSourcesByUrl(declared.length > 0 ? declared : legacyFallback).slice(0, MAX_COLLECTED_SOURCES);
+}
+
+export function competitorOnlySourceKeys(input: SourceCollectionInput) {
+  const toKey = (url: string) => {
+    const normalized = normalizeSourceUrl(url);
+    return normalized ? canonicalSourceUrlKey(normalized) : "";
+  };
+  const referenceKeys = new Set(
+    [...input.fetchedReferences.map((source) => source.url), ...input.inputReferenceUrls]
+      .map(toKey)
+      .filter(Boolean),
+  );
+  return new Set(
+    [
+      ...input.fetchedCompetitors.map((source) => source.url),
+      ...input.inputCompetitorUrls,
+      ...input.competitorResearchUrls,
+    ]
+      .map(toKey)
+      .filter((key) => key && !referenceKeys.has(key)),
+  );
+}
+
+/**
+ * Adds sources found in a body section (such as an AI-written or pasted 参考資料 list) to the
+ * canonical list. Canonical entries keep their position; an absorbed label replaces only a
+ * guessed label, never one set explicitly.
+ */
+export function mergeAbsorbedSources(
+  sources: RenderableSource[],
+  absorbed: AbsorbedSourceItem[],
+  excludedKeys: Set<string> = new Set(),
+) {
+  const merged = sources.map((source) => ({ ...source }));
+  const indexByKey = new Map(merged.map((source, index) => [canonicalSourceUrlKey(source.url), index]));
+
+  for (const item of absorbed) {
+    const url = normalizeSourceUrl(item.url);
+    const key = canonicalSourceUrlKey(url);
+    if (!url || excludedKeys.has(key)) continue;
+
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex === undefined) {
+      indexByKey.set(key, merged.length);
+      merged.push({
+        url,
+        publisher: item.publisher,
+        title: item.title,
+        usageNotes: "",
+        origin: "absorbed",
+        declaredIndex: null,
+        explicitLabel: false,
+      });
+      continue;
+    }
+
+    // A label written in the body is what readers saw for that source, so it wins over a guessed
+    // label (a fetched page title or a legacy title). Taking the title and publisher as a pair
+    // keeps 中小企業庁「経営改善計画策定支援」 from turning into 中小企業庁「Reference page」.
+    const existing = merged[existingIndex];
+    if (existing.explicitLabel) continue;
+    if (item.title) {
+      merged[existingIndex] = { ...existing, publisher: item.publisher || existing.publisher, title: item.title };
+    } else if (!existing.publisher && item.publisher) {
+      merged[existingIndex] = { ...existing, publisher: item.publisher };
+    }
+  }
+
+  return merged;
+}
+
+/** 機関名「資料名」. Falls back to the title, the publisher, then the URL. */
+export function formatSourceLabel(source: { publisher?: string; title?: string; url: string }) {
+  const publisher = cleanLabelPart(source.publisher ?? "");
+  const title = cleanLabelPart(source.title ?? "").replace(/「/g, "『").replace(/」/g, "』");
+  if (publisher && title) return `${publisher}「${title}」`;
+  return title || publisher || source.url;
+}
+
+export function buildSourceBlockHtml(sources: Array<{ url: string; publisher?: string; title?: string }>) {
+  const items = sources
+    .map(
+      (source) =>
+        `<p>${escapeHtml(formatSourceLabel(source))}<br>（<a href="${escapeHtmlAttribute(
+          source.url,
+        )}" target="_blank" rel="noopener noreferrer">${SOURCE_LINK_LABEL}</a>）</p>`,
+    )
+    .join("\n");
+
+  return `<section class="aio-source-block" aria-label="${SOURCE_SECTION_HEADING}"><h2>${SOURCE_SECTION_HEADING}</h2>\n${items}\n</section>`;
+}
+
+/**
+ * Splits a page title such as 「経営改善計画策定支援｜中小企業庁」 or 「中小企業庁「経営改善計画策定支援」」
+ * into publisher and title. The colon form (機関名：資料名) is accepted only where the text is
+ * known to be a source label, because ordinary titles also contain colons.
+ */
+export function splitSourceLabel(value: string, options: { allowColon?: boolean } = {}) {
+  const label = cleanLabelPart(value);
+  if (!label || /^(?:https?:\/\/|www\.)/i.test(label)) {
+    return { publisher: "", title: label };
+  }
+
+  const bracket = label.match(/^([^「『]{1,40}?)\s*[「『](.+)[」』]$/);
+  if (bracket) {
+    return { publisher: cleanLabelPart(bracket[1]), title: cleanLabelPart(bracket[2]) };
+  }
+
+  const segments = label.split(/\s*[|｜]\s*/).map(cleanLabelPart).filter(Boolean);
+  if (segments.length >= 2) {
+    const publisher = segments[segments.length - 1];
+    if (publisher.length <= 30) {
+      return { publisher, title: segments.slice(0, -1).join(" ") };
+    }
+  }
+
+  if (options.allowColon) {
+    const colon = label.match(/^([^：:]{2,30})\s*[：:]\s*(.+)$/);
+    if (colon) {
+      return { publisher: cleanLabelPart(colon[1]), title: cleanLabelPart(colon[2]) };
+    }
+  }
+
+  return { publisher: "", title: label };
+}
+
+/** Publisher and title as stored by the generator: always strings, title without the site name. */
+export function normalizeSourceLabelParts(publisher: string | undefined, title: string | undefined) {
+  const cleanPublisher = cleanLabelPart(publisher ?? "");
+  const cleanTitle = cleanLabelPart(title ?? "");
+  if (!cleanPublisher) return splitSourceLabel(cleanTitle);
+  return { publisher: cleanPublisher, title: stripPublisherFromTitle(cleanTitle, cleanPublisher) };
+}
+
+const sourceHeadingPattern =
+  /^(?:参考資料|参考文献|参考情報|参考サイト|参考url|参考リンク|参考|出典元|出典|引用元|引用|参照元|参照資料|参照先|参照url|参照情報|参照|sources?|references?)+(?:一覧|リスト)?$/;
+
+export function isSourceSectionHeading(text: string) {
+  const normalized = text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s・:：()（）【】\[\]「」『』/／|｜,、。.\-–—]+/g, "");
+  return normalized.length > 0 && sourceHeadingPattern.test(normalized);
+}
+
+const managedBlockSelector = ".aio-source-block, .aio-faq-block, .aio-author-block";
+
+/**
+ * Removes body sections that only list sources (参考資料・出典・参照元 and similar headings) and
+ * returns their links, so the tool can list them in the managed block at the end. A section is
+ * absorbed only when every list item carries a link and nothing but short notes surrounds the
+ * links; anything else stays in the body untouched.
+ */
+export function absorbBodySourceSections(html: string): { html: string; items: AbsorbedSourceItem[] } {
+  const $ = cheerio.load(html, { sourceCodeLocationInfo: true }, false);
+  const ranges: Array<{ start: number; end: number }> = [];
+  const items: AbsorbedSourceItem[] = [];
+
+  for (const heading of $("h1, h2, h3, h4").toArray()) {
+    if (!isSourceSectionHeading($(heading).text()) || $(heading).closest(managedBlockSelector).length > 0) {
+      continue;
+    }
+    const headingLocation = heading.sourceCodeLocation;
+    const parent = heading.parent;
+    if (!headingLocation || !parent) continue;
+
+    const level = Number(heading.tagName.slice(1));
+    const siblings = (parent.children ?? []).slice((parent.children ?? []).indexOf(heading) + 1);
+    const absorbedBlocks = [];
+    let sawLink = false;
+    let aborted = false;
+    let stoppedEarly = false;
+
+    for (const sibling of siblings) {
+      if (sibling.type === "comment" || (sibling.type === "text" && !sibling.data.trim())) continue;
+      if (sibling.type !== "tag") {
+        aborted = true;
+        break;
+      }
+      const tagName = sibling.tagName.toLowerCase();
+      if (/^h[1-6]$/.test(tagName)) {
+        // A sub-heading means the section is more than a source list; leave it as is.
+        if (Number(tagName.slice(1)) > level) aborted = true;
+        stoppedEarly = true;
+        break;
+      }
+      const block = $(sibling);
+      if (
+        !/^(?:ul|ol|p|div)$/.test(tagName) ||
+        block.is(managedBlockSelector) ||
+        block.find("img, table, figure, section, h1, h2, h3, h4, h5, h6").length > 0
+      ) {
+        if (sawLink) {
+          stoppedEarly = true;
+        } else {
+          aborted = true;
+        }
+        break;
+      }
+
+      const links = block.find("a[href]").toArray().filter((link) => /^https?:\/\//i.test(($(link).attr("href") ?? "").trim()));
+      if (tagName === "ul" || tagName === "ol") {
+        const listItems = block.children("li").toArray();
+        const everyItemLinked =
+          listItems.length > 0 &&
+          listItems.every((item) =>
+            $(item)
+              .find("a[href]")
+              .toArray()
+              .some((link) => /^https?:\/\//i.test(($(link).attr("href") ?? "").trim())),
+          );
+        if (!everyItemLinked) {
+          if (sawLink) {
+            stoppedEarly = true;
+          } else {
+            aborted = true;
+          }
+          break;
+        }
+        for (const item of listItems) items.push(...extractSourceItems(item));
+        sawLink = true;
+        absorbedBlocks.push(sibling);
+        continue;
+      }
+
+      if (links.length > 0) {
+        items.push(...extractSourceItems(sibling));
+        sawLink = true;
+        absorbedBlocks.push(sibling);
+        continue;
+      }
+
+      const note = cleanText(block.text());
+      if (!sawLink && note.length <= 120 && /参考|出典|参照|資料|引用|source|reference/i.test(note)) {
+        absorbedBlocks.push(sibling);
+        continue;
+      }
+      if (sawLink) {
+        stoppedEarly = true;
+      } else {
+        aborted = true;
+      }
+      break;
+    }
+
+    if (aborted || !sawLink) {
+      continue;
+    }
+
+    const lastBlock = absorbedBlocks.at(-1);
+    const end = lastBlock?.sourceCodeLocation?.endOffset;
+    if (end === undefined) continue;
+
+    // Remove a wrapper that holds nothing but this source list, so no empty section remains.
+    const parentLocation = "sourceCodeLocation" in parent ? parent.sourceCodeLocation : undefined;
+    const parentIsWrapper =
+      parent.type === "tag" &&
+      /^(?:section|div)$/.test(parent.tagName) &&
+      !$(parent).is(managedBlockSelector) &&
+      !stoppedEarly &&
+      (parent.children ?? [])
+        .slice(0, (parent.children ?? []).indexOf(heading))
+        .every((node) => node.type === "comment" || (node.type === "text" && !node.data.trim()));
+    if (parentIsWrapper && parentLocation) {
+      ranges.push({ start: parentLocation.startOffset, end: parentLocation.endOffset });
+    } else {
+      ranges.push({ start: headingLocation.startOffset, end });
+    }
+  }
+
+  if (ranges.length === 0) {
+    return { html, items: [] };
+  }
+
+  // Source offsets keep every byte outside the absorbed sections; never serialize the DOM.
+  const nextHtml = ranges
+    .sort((left, right) => right.start - left.start)
+    .reduce((currentHtml, range) => {
+      const leadingSpacing = currentHtml.slice(0, range.start).match(/\s*$/)?.[0].length ?? 0;
+      return `${currentHtml.slice(0, range.start - leadingSpacing)}${currentHtml.slice(range.end)}`;
+    }, html)
+    .trim();
+
+  return { html: nextHtml, items: uniqueAbsorbedItems(items) };
+}
+
+export type SourceNameMention = {
+  name: string;
+  snippet: string;
+};
+
+/**
+ * Publisher and document names of the listed sources that also appear in the article body.
+ * The managed FAQ/author/source blocks and absorbed source lists are not part of the body.
+ */
+export function findSourceNameMentions(
+  html: string,
+  sources: Array<{ publisher?: string; title?: string }>,
+  extraTexts: string[] = [],
+): SourceNameMention[] {
+  const $ = cheerio.load(absorbBodySourceSections(html).html, null, false);
+  $(`${managedBlockSelector}, script, style, noscript`).remove();
+  $("br").replaceWith("\n");
+  $("p, li, tr, th, td, h1, h2, h3, h4, h5, h6, div, section, blockquote, figcaption").append("\n");
+  const text = [$.root().text(), ...extraTexts].join("\n").normalize("NFKC");
+
+  const names = Array.from(
+    new Set(
+      sources.flatMap((source) => {
+        const publisher = cleanLabelPart(source.publisher ?? "");
+        const title = cleanLabelPart(source.title ?? "");
+        return [publisher.length >= 2 ? publisher : "", title.length >= 4 ? title : ""].filter(Boolean);
+      }),
+    ),
+  );
+
+  return names.flatMap((name) => {
+    const normalizedName = name.normalize("NFKC");
+    const index = text.indexOf(normalizedName);
+    if (index < 0) return [];
+    const lineStart = text.lastIndexOf("\n", index) + 1;
+    const lineEndIndex = text.indexOf("\n", index);
+    const lineEnd = lineEndIndex < 0 ? text.length : lineEndIndex;
+    const start = Math.max(lineStart, index - 30);
+    const end = Math.min(lineEnd, index + normalizedName.length + 30);
+    const snippet = `${start > lineStart ? "…" : ""}${text.slice(start, end).replace(/\s+/g, " ").trim()}${end < lineEnd ? "…" : ""}`;
+    return [{ name, snippet }];
+  });
+}
+
+function declaredRenderableSource(source: Partial<SourceItem>, index: number): RenderableSource {
+  const explicitLabel = typeof source.publisher === "string";
+  const parts = explicitLabel
+    ? { publisher: cleanLabelPart(source.publisher ?? ""), title: stripPublisherFromTitle(cleanLabelPart(source.title ?? ""), cleanLabelPart(source.publisher ?? "")) }
+    : splitSourceLabel(source.title ?? "");
+  return {
+    url: normalizeSourceUrl(source.url ?? ""),
+    publisher: parts.publisher,
+    title: parts.title,
+    usageNotes: publicSourceNote(source.usage_notes ?? ""),
+    origin: "declared",
+    declaredIndex: index,
+    explicitLabel,
+  };
+}
+
+function fallbackRenderableSource(url: string, title: string): RenderableSource {
+  const parts = splitSourceLabel(title);
+  return {
+    url: normalizeSourceUrl(url),
+    publisher: parts.publisher,
+    title: parts.title,
+    usageNotes: "",
+    origin: "fallback",
+    declaredIndex: null,
+    explicitLabel: false,
+  };
+}
+
+/**
+ * aiResult.sources after the editor changes the label of one listed source. Fallback and
+ * absorbed entries become declarations together, so the rest of the list does not change.
+ */
+export function updateDeclaredSourceLabel(
+  declaredSources: SourceItem[],
+  listedSources: RenderableSource[],
+  target: RenderableSource,
+  label: { publisher?: string; title?: string },
+): SourceItem[] {
+  const nextSources = declaredSources.map((source) => ({ ...source }));
+  const apply = (source: RenderableSource) =>
+    source === target
+      ? { publisher: label.publisher ?? source.publisher, title: label.title ?? source.title }
+      : { publisher: source.publisher, title: source.title };
+
+  const declared = target.declaredIndex === null ? undefined : nextSources[target.declaredIndex];
+  if (target.origin === "declared" && target.declaredIndex !== null && declared) {
+    // The field the editor did not touch keeps its stored text. A legacy label without a
+    // publisher field keeps the split shown in the inputs instead.
+    const stored = typeof declared.publisher === "string"
+      ? { publisher: declared.publisher, title: declared.title }
+      : { publisher: target.publisher, title: target.title };
+    nextSources[target.declaredIndex] = {
+      ...declared,
+      publisher: label.publisher ?? stored.publisher,
+      title: label.title ?? stored.title,
+    };
+    return nextSources;
+  }
+
+  for (const source of listedSources) {
+    if (source.origin === "declared") continue;
+    nextSources.push({ url: source.url, ...apply(source), usage_notes: source.usageNotes });
+  }
+  return nextSources;
+}
+
+function uniqueSourcesByUrl(sources: RenderableSource[]) {
+  const seen = new Set<string>();
+  return sources.filter((source) => {
+    const key = canonicalSourceUrlKey(source.url);
+    if (!source.url || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function uniqueAbsorbedItems(items: AbsorbedSourceItem[]) {
+  const byKey = new Map<string, AbsorbedSourceItem>();
+  for (const item of items) {
+    const key = canonicalSourceUrlKey(item.url);
+    const existing = byKey.get(key);
+    if (!existing || (!existing.title && item.title)) byKey.set(key, item);
+  }
+  return Array.from(byKey.values());
+}
+
+const genericLinkTextPattern =
+  /^(?:参照ページ|参照先|参照|参考|出典|こちら|ここ|リンク|詳細|詳しくはこちら|公式サイト|公式ページ|ページ|サイト|webサイト|ウェブサイト|url|link|source|website)$/i;
+
+/** The parts of a parsed HTML node that source extraction reads. */
+type SourceDomNode = {
+  type: string;
+  data?: string;
+  name?: string;
+  attribs?: Record<string, string>;
+  children?: SourceDomNode[];
+};
+
+function extractSourceItems(container: SourceDomNode): AbsorbedSourceItem[] {
+  const items: AbsorbedSourceItem[] = [];
+  let pendingText = "";
+
+  const visit = (node: SourceDomNode) => {
+    if (node.type === "text") {
+      pendingText += node.data ?? "";
+      return;
+    }
+    if (node.type !== "tag") return;
+    if (node.name === "br") {
+      pendingText += "\n";
+      return;
+    }
+    if (node.name === "a") {
+      const url = normalizeSourceUrl((node.attribs?.href ?? "").trim());
+      const linkText = cleanLabelPart(nodeText(node));
+      // 「機関名「資料名」（参照ページ）」: the label precedes a generic link text.
+      const labelText = isGenericLinkText(linkText) ? lastMeaningfulLine(pendingText) : linkText;
+      pendingText = "";
+      if (/^https?:\/\//i.test(url)) {
+        items.push({ url, ...splitSourceLabel(cleanSourceLabelText(labelText), { allowColon: true }) });
+      }
+      return;
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+
+  for (const child of container.children ?? []) visit(child);
+  return items;
+}
+
+function nodeText(node: SourceDomNode): string {
+  if (node.type === "text") return node.data ?? "";
+  return (node.children ?? []).map(nodeText).join("");
+}
+
+function isGenericLinkText(value: string) {
+  const text = value.replace(/^[\s（(［\[【「]+|[\s）)］\]】」]+$/g, "");
+  return !text || genericLinkTextPattern.test(text) || /^(?:https?:\/\/|www\.)/i.test(text);
+}
+
+function lastMeaningfulLine(value: string) {
+  const lines = value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.replace(/[\s（()）［\[\]］【】「」『』・:：、,。.\-–—]/g, ""));
+  return lines.at(-1) ?? "";
+}
+
+function cleanSourceLabelText(value: string) {
+  return cleanLabelPart(
+    value
+      .replace(/^[\s・\-–—*＊※●■◆]+/, "")
+      .replace(/^(?:出典|参考|参照|引用)(?:元|資料)?\s*[：:]\s*/, "")
+      .replace(/[\s（(［\[【]+$/g, "")
+      .replace(/\s*[（(][^（）()]{0,40}[）)]\s*$/g, "")
+      .replace(/[\s：:、,・\-–—]+$/g, ""),
+  );
+}
+
+function cleanLabelPart(value: string) {
+  return value
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[「『"“]+(.*?)[」』"”]+$/, "$1")
+    .trim();
+}
+
+function stripPublisherFromTitle(title: string, publisher: string) {
+  if (!title || !publisher) return title;
+  const escaped = escapeRegExp(publisher);
+  let next = title
+    .replace(new RegExp(`\\s*[|｜:：]\\s*${escaped}$`), "")
+    .replace(new RegExp(`^${escaped}\\s*[|｜:：]\\s*`), "");
+  const bracket = next.match(new RegExp(`^${escaped}\\s*[「『](.+)[」』]$`));
+  if (bracket) next = bracket[1];
+  return next === publisher ? "" : cleanLabelPart(next);
+}
+
+function publicSourceNote(value: string) {
+  const note = value.trim();
+  if (
+    /(?:参照|競合)URLから本文を取得しました|入力フォームの(?:参照|競合)情報です|AI競合調査で参照した競合情報です/.test(
+      note,
+    )
+  ) {
+    return "";
+  }
+  return note;
+}
+
+function cleanText(value: string) {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeHtmlAttribute(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

@@ -94,7 +94,11 @@ export type ImagePrompt = {
 
 export type SourceItem = {
   url: string;
+  /** Organization or site name, such as 中小企業庁. Drafts saved before 12/14 do not have it. */
+  publisher?: string;
+  /** Document or page name without the site name, such as 経営改善計画策定支援. */
   title: string;
+  /** Editor-facing note on what the source supports. It is not printed in the article. */
   usage_notes: string;
 };
 

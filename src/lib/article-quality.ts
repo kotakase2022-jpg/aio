@@ -44,9 +44,10 @@ export type ArticleQualityContext = {
   additionalPublicationTexts?: string[];
 };
 
+// Natural column expressions such as 重要です, 求められます, and 欠かせません are not listed here:
+// they read naturally in Japanese columns. Their overuse is checked by repeatedExpressionFamilies.
 const genericPhrases = [
   "近年",
-  "重要です",
   "一般的に",
   "多くの場合",
   "注目されています",
@@ -59,14 +60,6 @@ const genericPhrases = [
   "多くの企業",
   "さまざまな",
   "必要不可欠",
-  "大切です",
-  "ポイントです",
-  "効果的です",
-  "重要になります",
-  "求められます",
-  "求められています",
-  "欠かせません",
-  "欠かせない",
   "理解しておきましょう",
   "わかりやすく解説",
   "詳しく解説",
@@ -111,13 +104,7 @@ const genericOpeningPatterns = [
   { label: "について解説します", pattern: /について(?:わかりやすく|詳しく)?解説します/ },
   { label: "を解説します", pattern: /を(?:わかりやすく|詳しく)?解説します/ },
   { label: "を紹介します", pattern: /を(?:わかりやすく|詳しく)?紹介します/ },
-  { label: "重要です", pattern: /重要です/ },
-  { label: "重要になります", pattern: /重要になります/ },
   { label: "注目されています", pattern: /注目されています/ },
-  { label: "求められます", pattern: /求められます/ },
-  { label: "求められています", pattern: /求められています/ },
-  { label: "欠かせません", pattern: /欠かせません/ },
-  { label: "欠かせない", pattern: /欠かせない/ },
   { label: "in this article", pattern: /\bin this article\b/i },
   { label: "this article explains", pattern: /\bthis article explains\b/i },
   {
@@ -145,22 +132,33 @@ const genericEndingPatterns = [
 const verboseAiPhrases = [
   "することができます",
   "することが可能です",
-  "することが重要です",
-  "することが大切です",
   "可能となります",
-  "有効です",
-  "役立ちます",
   "it is important to",
   "in order to",
   "utilize",
 ];
 
-const repetitiveNecessityPhrases = [
-  "必要があります",
-  "必要です",
-  "必要となります",
-  "必要になる",
+/**
+ * Natural expressions that read as monotonous only when repeated. Each family may appear a
+ * few times per article; more than that is flagged as repetition.
+ */
+const repeatedExpressionFamilies = [
+  { label: "重要です", phrases: ["重要です", "重要になります", "重要となります"] },
+  { label: "大切です", phrases: ["大切です", "大切になります"] },
+  { label: "必要があります", phrases: ["必要があります", "必要です", "必要となります", "必要になります", "必要になる"] },
+  { label: "求められます", phrases: ["求められます", "求められています"] },
+  { label: "欠かせません", phrases: ["欠かせません", "欠かせない"] },
+  { label: "有効です", phrases: ["有効です"] },
+  { label: "役立ちます", phrases: ["役立ちます", "役に立ちます"] },
+  { label: "効果的です", phrases: ["効果的です"] },
+  { label: "ポイントです", phrases: ["ポイントです"] },
 ];
+const minimumRepeatedExpressionAllowance = 3;
+const repeatedExpressionCharactersPerUse = 1000;
+
+/** Stiff endings such as 「支払い予定が焦点です。」 that readers must reread to act on. */
+const abstractNounEndingPattern =
+  /(?:焦点|論点|鍵|カギ|肝|要諦)(?:です|でした|になります|となります|となる|になる)/g;
 
 const unsupportedStrongClaims = [
   "必ず",
@@ -482,7 +480,21 @@ export function evaluateArticleQuality(
   const formulaicFrames = extractFormulaicSentenceFrames(proseText);
   const genericPhraseHits = countPhraseHits(text, genericPhrases);
   const verboseAiPhraseHits = countPhraseHits(text, verboseAiPhrases);
-  const repetitiveNecessityPhraseHits = countPhraseHits(text, repetitiveNecessityPhrases);
+  const repeatedExpressionAllowance = Math.max(
+    minimumRepeatedExpressionAllowance,
+    Math.ceil(countVisibleCharacters(proseText || text) / repeatedExpressionCharactersPerUse),
+  );
+  const repeatedExpressions = repeatedExpressionFamilies
+    .map((family) => ({ label: family.label, count: countPhraseHits(text, family.phrases) }))
+    .filter((family) => family.count > repeatedExpressionAllowance)
+    .sort((left, right) => right.count - left.count);
+  const repeatedExpressionExcess = repeatedExpressions.reduce(
+    (total, family) => total + family.count - repeatedExpressionAllowance,
+    0,
+  );
+  const abstractNounEndings = Array.from(text.matchAll(abstractNounEndingPattern)).map((match) =>
+    extractSentenceAround(text, match.index ?? 0),
+  );
   const unsupportedClaimHits = countUnsupportedStrongClaimHits(text);
   const numericClaims = extractNumericClaims(text);
   const unsupportedNumericClaims = numericClaims.filter(
@@ -512,7 +524,7 @@ export function evaluateArticleQuality(
   const hasUsefulTable = tableTexts.some(isUsefulDecisionTable);
   const hasList = /<(ul|ol)[\s>]/i.test(html);
   const hasFaq = /(FAQ|よくある質問|<h2[^>]*>[^<]*質問|<h3[^>]*>[^<]*質問)/i.test(html);
-  const hasSourceNote = /(出典|参照|参考|source|sources)/i.test(text);
+  const hasSourceNote = /(出典|参照|参考|要確認|未確認|source|sources)/i.test(text);
   const sourceUrls = normalizeSourceUrls(context.sourceUrls);
   const requiredSourceUrls = sourceUrls.slice(0, 3);
   const missingSourceUrls = requiredSourceUrls.filter(
@@ -686,7 +698,7 @@ export function evaluateArticleQuality(
       passed: hasLowGenericOpeningDensity,
       detail: hasLowGenericOpeningDensity
         ? "冒頭に汎用句が集中しておらず、固有の判断材料から入れています。"
-        : `冒頭420文字以内に${genericOpeningPhraseHits}件の汎用表現があります。冒頭は「近年」「重要です」「本記事では」型を減らし、参照情報・一次情報・現場で見た条件や判断を先に示してください。`,
+        : `冒頭420文字以内に${genericOpeningPhraseHits}件の汎用表現があります。冒頭は「近年」「一般的に」「本記事では」型を減らし、参照情報・一次情報・現場で見た条件や判断を先に示してください。`,
     },
     {
       id: "generic-ending-frame",
@@ -708,13 +720,27 @@ export function evaluateArticleQuality(
           : `${verboseAiPhraseHits}件の冗長なAI風表現候補があります。「できる」「確認します」「分けます」など短く具体的な述語に置き換えると自然になります。`,
     },
     {
-      id: "repetitive-necessity-phrasing",
-      label: "必要性表現の反復",
-      passed: repetitiveNecessityPhraseHits <= 2,
+      id: "repeated-expression",
+      label: "同じ言い回しの反復",
+      passed: repeatedExpressions.length === 0,
       detail:
-        repetitiveNecessityPhraseHits <= 2
-          ? "「必要があります」型の言い回しは過度に反復していません。"
-          : `${repetitiveNecessityPhraseHits}件の「必要があります」型の反復があります。必要性だけでつなぐのではなく、現場で起きた事実、判断条件、例外、次の行動に言い換えると一般論から抜け出せます。`,
+        repeatedExpressions.length === 0
+          ? "「重要です」「必要があります」などの言い回しは、繰り返しが目立たない範囲で使われています。"
+          : `${repeatedExpressions
+              .slice(0, 3)
+              .map((family) => `「${family.label}」型が${family.count}回`)
+              .join("、")}使われています（記事の長さに対する目安は各${repeatedExpressionAllowance}回まで）。表現自体は使って構いませんが、続けて使うと単調に読めるため、条件、理由、次の行動を示す別の言い方に一部を置き換えてください。`,
+    },
+    {
+      id: "abstract-noun-ending",
+      label: "抽象名詞で締める硬い表現",
+      passed: abstractNounEndings.length === 0,
+      detail:
+        abstractNounEndings.length === 0
+          ? "「〜が焦点です」のような抽象名詞で締める硬い表現は見当たりません。"
+          : `「〜が焦点です」「〜が論点です」のように抽象名詞で締める表現が${abstractNounEndings.length}件あります（例: ${abstractNounEndings
+              .slice(0, 2)
+              .join(" / ")}）。「支払い予定が焦点です。」を「支払いがいつ発生するかを確認する必要があります。」と直すように、読者が何を確認・判断するかを動詞で書くと読み返さずに理解できます。`,
     },
     {
       id: "concrete-detail",
@@ -863,7 +889,7 @@ export function evaluateArticleQuality(
             label: "参照情報の編集消化",
             passed: !hasReferenceVerbatimCopy,
             detail: hasReferenceVerbatimCopy
-              ? "参照情報の長い文がそのまま本文に使われています。事実関係は保ちつつ、読者の判断基準、条件、注意点、出典注記として編集して言い換えてください。"
+              ? "参照情報の長い文がそのまま本文に使われています。事実関係は保ちつつ、読者の判断基準、条件、注意点として編集して言い換えてください。出典は記事末尾の参考資料・出典に載ります。"
               : "参照情報は丸写しではなく、記事文脈に合わせて編集されています。",
           },
         ]
@@ -1012,10 +1038,10 @@ export function evaluateArticleQuality(
             label: "出典URLの明示",
             passed: hasSourceUrlPresence,
             detail: hasSourceUrlPresence
-              ? "主要な参照元URLが本文内の出典注記またはリンクとして確認できます。"
+              ? "主要な参照元URLが、記事末尾の「参考資料・出典」または本文内のリンクとして確認できます。"
               : `主要な参照元URL（例: ${missingSourceUrls
                   .slice(0, 3)
-                  .join("、")}）が本文内に見当たりません。WordPress投稿後にも読者が確認できるよう、本文末尾や該当箇所に出典URLを残してください。`,
+                  .join("、")}）が記事内のリンクとして見当たりません。記事末尾の「参考資料・出典」に載るよう、出典のURLを確認してください。`,
           },
         ]
       : []),
@@ -1031,7 +1057,8 @@ export function evaluateArticleQuality(
       Math.min(genericOpeningHits.length, 4) * 3 -
       Math.min(genericEndingHits.length, 4) * 3 -
       Math.min(verboseAiPhraseHits, 6) * 2 -
-      Math.min(Math.max(0, repetitiveNecessityPhraseHits - 2), 4) * 2 -
+      Math.min(repeatedExpressionExcess, 4) * 2 -
+      Math.min(abstractNounEndings.length, 4) * 2 -
       Math.min(unsupportedClaimHits, 4) * 2 -
       Math.min(unsupportedNumericClaims.length, 4) * 2 -
       Math.min(mechanicalHeadingHits, 4) * 2 -
@@ -1076,7 +1103,7 @@ function removeAuxiliaryQualityHtml(html: string) {
       /<section\b[^>]*class=(["'])[^"']*\baio-(?:faq|author|source)-block\b[^"']*\1[^>]*>[\s\S]*?<\/section>/gi,
       " ",
     )
-    .replace(/<h[23][^>]*>\s*(?:FAQ(?:[:：][\s\S]*?)?|よくある質問|この記事の執筆者|参照元)\s*<\/h[23]>[\s\S]*?(?=<h[12]\b|$)/gi, " ");
+    .replace(/<h[23][^>]*>\s*(?:FAQ(?:[:：][\s\S]*?)?|よくある質問(?:[（(]FAQ[）)])?|この記事の執筆者|参照元|参考資料・出典)\s*<\/h[23]>[\s\S]*?(?=<h[12]\b|$)/gi, " ");
 }
 
 function normalizeText(text: string) {
@@ -1624,8 +1651,11 @@ function isAuxiliaryHeading(heading: string) {
     normalized.startsWith("faq:") ||
     normalized.startsWith("faq：") ||
     normalized === "よくある質問" ||
+    normalized === "よくある質問（faq）" ||
+    normalized === "よくある質問(faq)" ||
     normalized === "この記事の執筆者" ||
     normalized === "参照元" ||
+    normalized === "参考資料・出典" ||
     normalized === "source" ||
     normalized === "sources" ||
     normalized === "author" ||

@@ -56,7 +56,7 @@ export function qualityCheckEditGuidance(checkId: string) {
   }
 
   if (checkId === "reference-info-digestion") {
-    return "修正先: 本文HTML。参照元の事実は保ち、定義、条件、注意点、出典注記として再構成します。";
+    return "修正先: 本文HTML。参照元の事実は保ち、定義、条件、注意点として再構成します。機関名や資料名は本文に書かず、参考資料・出典に任せます。";
   }
 
   if (checkId === "target-reader-reflection") {
@@ -96,7 +96,7 @@ export function qualityCheckEditGuidance(checkId: string) {
   }
 
   if (checkId === "section-specificity") {
-    return "修正先: 本文HTML。薄いH2/H3に、数字、現場例、判断基準、失敗例、費用、期間、出典のうち2つ以上を足します。";
+    return "修正先: 本文HTML。薄いH2/H3に、数字、現場例、判断基準、失敗例、費用、期間、条件のうち2つ以上を足します。";
   }
 
   if (checkId === "concrete-detail") {
@@ -112,11 +112,11 @@ export function qualityCheckEditGuidance(checkId: string) {
   }
 
   if (checkId === "unsupported-claims") {
-    return "修正先: 本文HTML。『必ず』『圧倒的』『最適』などの強い断定を、出典、条件、対象範囲、確認時点つきの表現に直します。";
+    return "修正先: 本文HTML。『必ず』『圧倒的』『最適』などの強い断定を、根拠、条件、対象範囲、確認時点つきの表現に直します。";
   }
 
   if (checkId === "source-awareness") {
-    return "修正先: 本文HTML。参照元で確認できる事実と未確認の解釈を分け、出典URLや確認条件を読者が追える形で残します。";
+    return "修正先: 本文HTML。参照元で確認できる事実と未確認の解釈を分け、確認が必要な点は条件や時点を添えて書きます。出典は記事末尾の参考資料・出典に自動で載ります。";
   }
 
   if (checkId === "theme-keyword-reflection") {
@@ -148,15 +148,19 @@ export function qualityCheckEditGuidance(checkId: string) {
   }
 
   if (checkId === "generic-phrases") {
-    return "修正先: 本文HTML。「近年」「重要です」「わかりやすく解説」などの汎用表現を削り、参照元の事実、一次情報、判断基準、現場例へ置き換えます。";
+    return "修正先: 本文HTML。「近年」「一般的に」「わかりやすく解説」などの汎用表現を削り、参照元の事実、一次情報、判断基準、現場例へ置き換えます。";
   }
 
   if (checkId === "verbose-ai-phrasing") {
     return "修正先: 本文HTML。「することができます」型の冗長な述語を、「確認します」「分けます」「できます」など短く具体的な動詞に置き換えます。";
   }
 
-  if (checkId === "repetitive-necessity-phrasing") {
-    return "修正先: 本文HTML。「必要があります」型の反復を減らし、現場で起きた事実、判断条件、例外、次の行動に言い換えます。";
+  if (checkId === "repeated-expression") {
+    return "修正先: 本文HTML。「重要です」「必要があります」など同じ言い回しの繰り返しを減らし、近い文で同じ表現が続かないよう、条件、理由、次の行動を示す言い方に一部を置き換えます。";
+  }
+
+  if (checkId === "abstract-noun-ending") {
+    return "修正先: 本文HTML。「〜が焦点です」「〜が論点です」のような締め方を、読者が何を確認・判断するかを動詞で書く文に直します。例: 「支払い予定が焦点です。」→「支払いがいつ発生するかを確認する必要があります。」";
   }
 
   if (checkId === "numeric-claim-support") {
@@ -164,7 +168,7 @@ export function qualityCheckEditGuidance(checkId: string) {
   }
 
   if (checkId === "source-url-presence") {
-    return "修正先: 本文HTML。本文末尾または該当箇所に、読者が確認できる出典URLを残します。";
+    return "修正先: 参考資料・出典。記事末尾の参考資料・出典に出典URLが載っているかを確認し、機関名と資料名を整えます。本文に出典リンクを書き足す必要はありません。";
   }
 
   if (checkId === "heading-storyline") {
@@ -195,5 +199,5 @@ export function qualityCheckEditGuidance(checkId: string) {
     return "修正先: 本文HTML。表に判断基準、比較軸、条件、費用、期間、担当、注意点を入れます。";
   }
 
-  return "修正先: 本文HTML。一般論を減らし、具体例、判断基準、注意点、出典への意識を足します。";
+  return "修正先: 本文HTML。一般論を減らし、具体例、判断基準、注意点、確認が必要な点の扱いを足します。";
 }

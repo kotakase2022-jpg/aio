@@ -1,0 +1,352 @@
+import { describe, expect, test } from "vitest";
+import {
+  absorbBodySourceSections,
+  buildSourceBlockHtml,
+  collectRenderableSources,
+  findSourceNameMentions,
+  formatSourceLabel,
+  isSourceSectionHeading,
+  mergeAbsorbedSources,
+  normalizeSourceLabelParts,
+  splitSourceLabel,
+  updateDeclaredSourceLabel,
+  type RenderableSource,
+} from "@/lib/article-sources";
+import { canonicalSourceUrlKey } from "@/lib/source-url";
+import { createSampleDraft, sampleArticleResult, sampleFormPayload } from "../fixtures/article";
+
+describe("source labels", () => {
+  test("formats sources as 機関名「資料名」 and falls back to the title, publisher, then URL", () => {
+    expect(formatSourceLabel({ publisher: "中小企業庁", title: "経営改善計画策定支援", url: "https://example.com/a" })).toBe(
+      "中小企業庁「経営改善計画策定支援」",
+    );
+    expect(formatSourceLabel({ publisher: "", title: "経営改善計画策定支援", url: "https://example.com/a" })).toBe(
+      "経営改善計画策定支援",
+    );
+    expect(formatSourceLabel({ publisher: "中小企業庁", title: "", url: "https://example.com/a" })).toBe("中小企業庁");
+    expect(formatSourceLabel({ url: "https://example.com/a" })).toBe("https://example.com/a");
+    expect(formatSourceLabel({ publisher: "中小企業庁", title: "「経営改善計画」の手引き", url: "https://example.com/a" })).toBe(
+      "中小企業庁「『経営改善計画』の手引き」",
+    );
+  });
+
+  test("splits page titles into publisher and title without splitting ordinary colons or URLs", () => {
+    expect(splitSourceLabel("経営改善計画策定支援｜中小企業庁")).toEqual({
+      publisher: "中小企業庁",
+      title: "経営改善計画策定支援",
+    });
+    expect(splitSourceLabel("国の教育ローン | 個人のお客さま | 日本政策金融公庫")).toEqual({
+      publisher: "日本政策金融公庫",
+      title: "国の教育ローン 個人のお客さま",
+    });
+    expect(splitSourceLabel("中小企業庁「経営改善計画策定支援」")).toEqual({
+      publisher: "中小企業庁",
+      title: "経営改善計画策定支援",
+    });
+    expect(splitSourceLabel("Q&A：資金繰り支援")).toEqual({ publisher: "", title: "Q&A：資金繰り支援" });
+    expect(splitSourceLabel("中小企業庁：経営改善計画策定支援", { allowColon: true })).toEqual({
+      publisher: "中小企業庁",
+      title: "経営改善計画策定支援",
+    });
+    expect(splitSourceLabel("https://example.com/a|b")).toEqual({ publisher: "", title: "https://example.com/a|b" });
+  });
+
+  test("keeps an explicit publisher and removes it from the title", () => {
+    expect(normalizeSourceLabelParts("中小企業庁", "経営改善計画策定支援 | 中小企業庁")).toEqual({
+      publisher: "中小企業庁",
+      title: "経営改善計画策定支援",
+    });
+    expect(normalizeSourceLabelParts("", "経営改善計画策定支援｜中小企業庁")).toEqual({
+      publisher: "中小企業庁",
+      title: "経営改善計画策定支援",
+    });
+    expect(normalizeSourceLabelParts(undefined, "「経営改善計画策定支援」")).toEqual({
+      publisher: "",
+      title: "経営改善計画策定支援",
+    });
+  });
+
+  test("builds the managed block with the label on one line and the link on the next", () => {
+    expect(
+      buildSourceBlockHtml([
+        { url: "https://example.go.jp/plan?a=1&b=2", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+      ]),
+    ).toBe(
+      '<section class="aio-source-block" aria-label="参考資料・出典"><h2>参考資料・出典</h2>\n<p>中小企業庁「経営改善計画策定支援」<br>（<a href="https://example.go.jp/plan?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">参照ページ</a>）</p>\n</section>',
+    );
+  });
+
+  test("escapes source labels in the managed block", () => {
+    const html = buildSourceBlockHtml([
+      { url: "https://example.com/a", publisher: "<b>機関</b>", title: '資料"<script>' },
+    ]);
+
+    expect(html).toContain("&lt;b&gt;機関&lt;/b&gt;「資料&quot;&lt;script&gt;」");
+    expect(html).not.toContain("<script>");
+  });
+});
+
+describe("collectRenderableSources", () => {
+  test("lists declared sources and leaves out URLs registered only as competitors", () => {
+    const draft = createSampleDraft({
+      inputPayload: {
+        ...sampleFormPayload,
+        competitors: [{ id: "c-1", url: "https://competitor.example.com/article" }],
+      },
+      fetchedCompetitors: [
+        { url: "https://competitor.example.com/article", title: "競合記事", text: "競合", ok: true, sourceType: "url" },
+      ],
+      aiResult: {
+        ...sampleArticleResult,
+        sources: [
+          { url: "https://example.com/reference", publisher: "参照機関", title: "参照資料", usage_notes: "定義" },
+          { url: "https://competitor.example.com/article/", publisher: "競合社", title: "競合記事", usage_notes: "比較" },
+          { url: "https://www.example.go.jp/guide", publisher: "", title: "制度ガイド｜中小企業庁", usage_notes: "" },
+        ],
+      },
+    });
+
+    expect(collectRenderableSources(draft).map(({ url, publisher, title, declaredIndex }) => ({ url, publisher, title, declaredIndex }))).toEqual([
+      { url: "https://example.com/reference", publisher: "参照機関", title: "参照資料", declaredIndex: 0 },
+      // An explicit empty publisher is the editor's or the generator's decision; it is not guessed again.
+      { url: "https://www.example.go.jp/guide", publisher: "", title: "制度ガイド｜中小企業庁", declaredIndex: 2 },
+    ]);
+  });
+
+  test("keeps a URL registered as both a reference and a competitor", () => {
+    const draft = createSampleDraft({
+      inputPayload: {
+        ...sampleFormPayload,
+        competitors: [{ id: "c-1", url: "https://example.com/reference" }],
+      },
+    });
+
+    expect(collectRenderableSources(draft).map((source) => source.url)).toEqual(["https://example.com/reference"]);
+  });
+
+  test("splits legacy titles without a publisher field", () => {
+    const draft = createSampleDraft({
+      aiResult: {
+        ...sampleArticleResult,
+        sources: [{ url: "https://example.com/reference", title: "経営改善計画策定支援｜中小企業庁", usage_notes: "" }],
+      },
+    });
+
+    expect(collectRenderableSources(draft)[0]).toMatchObject({
+      publisher: "中小企業庁",
+      title: "経営改善計画策定支援",
+      explicitLabel: false,
+    });
+  });
+
+  test("falls back to registered references only, never to competitor URLs", () => {
+    const draft = createSampleDraft({
+      inputPayload: {
+        ...sampleFormPayload,
+        references: [{ id: "r-1", url: "https://example.com/reference" }],
+        competitors: [{ id: "c-1", url: "https://competitor.example.com/input" }],
+      },
+      fetchedReferences: [
+        { url: "https://example.com/reference", title: "参照資料｜参照機関", text: "参照", ok: true, sourceType: "url" },
+      ],
+      fetchedCompetitors: [
+        { url: "https://competitor.example.com/fetched", title: "競合", text: "競合", ok: true, sourceType: "url" },
+      ],
+      competitorResearch: {
+        summary: "",
+        insights: [
+          {
+            url: "https://competitor.example.com/research",
+            title: "競合調査",
+            majorPoints: [],
+            differentiationPoints: [],
+            recommendations: [],
+          },
+        ],
+      } as unknown as NonNullable<ReturnType<typeof createSampleDraft>["competitorResearch"]>,
+      aiResult: { ...sampleArticleResult, sources: [] },
+    });
+
+    expect(collectRenderableSources(draft).map(({ url, publisher, title }) => ({ url, publisher, title }))).toEqual([
+      { url: "https://example.com/reference", publisher: "参照機関", title: "参照資料" },
+    ]);
+  });
+});
+
+describe("absorbBodySourceSections", () => {
+  test("moves a body source list out of the body and keeps its labels", () => {
+    const html = [
+      "<h2>資金繰りの確認手順</h2><p>支払いがいつ発生するかを確認します。</p>",
+      "<h2>参考資料</h2>",
+      '<ul><li><a href="https://example.go.jp/plan">中小企業庁「経営改善計画策定支援」</a></li>',
+      '<li>中小機構：資金繰りQ&amp;A（<a href="https://example.or.jp/qa">参照ページ</a>）</li></ul>',
+      "<p>ご相談はお問い合わせフォームから受け付けています。</p>",
+    ].join("");
+
+    const result = absorbBodySourceSections(html);
+
+    expect(result.html).toBe(
+      "<h2>資金繰りの確認手順</h2><p>支払いがいつ発生するかを確認します。</p><p>ご相談はお問い合わせフォームから受け付けています。</p>",
+    );
+    expect(result.items).toEqual([
+      { url: "https://example.go.jp/plan", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+      // Labels are plain text; the managed block escapes them again.
+      { url: "https://example.or.jp/qa", publisher: "中小機構", title: "資金繰りQ&A" },
+    ]);
+  });
+
+  test("reads the tool's own two-line format and removes an otherwise empty wrapper", () => {
+    const html =
+      '<p>本文です。</p><section><h2>出典・参考URL</h2><p>出典は以下のとおりです。</p><p>中小企業庁「経営改善計画策定支援」<br>（<a href="https://example.go.jp/plan">参照ページ</a>）</p></section>';
+
+    const result = absorbBodySourceSections(html);
+
+    expect(result.html).toBe("<p>本文です。</p>");
+    expect(result.items).toEqual([
+      { url: "https://example.go.jp/plan", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+    ]);
+  });
+
+  test("leaves sections that are more than a source list in the body", () => {
+    const withUnlinkedItem =
+      '<h2>参考資料</h2><ul><li><a href="https://example.com/a">資料A</a></li><li>社内の相談記録</li></ul>';
+    const withSubheading =
+      '<h2>参考情報</h2><h3>公的機関</h3><ul><li><a href="https://example.com/a">資料A</a></li></ul>';
+    const withLongIntro = `<h2>出典</h2><p>${"本文として読ませる長い説明です。".repeat(12)}</p><ul><li><a href="https://example.com/a">資料A</a></li></ul>`;
+    const notASourceHeading =
+      '<h2>参考にしたい資金繰りの考え方</h2><ul><li><a href="https://example.com/a">資料A</a></li></ul>';
+
+    for (const html of [withUnlinkedItem, withSubheading, withLongIntro, notASourceHeading]) {
+      expect(absorbBodySourceSections(html)).toEqual({ html, items: [] });
+    }
+  });
+
+  test("does not touch the managed blocks", () => {
+    const html =
+      '<p>本文</p><section class="aio-source-block" aria-label="参照元"><h2>参照元</h2><ul><li><a href="https://example.com/a">https://example.com/a</a></li></ul></section>';
+
+    expect(absorbBodySourceSections(html)).toEqual({ html, items: [] });
+  });
+
+  test("recognizes common source headings", () => {
+    for (const heading of ["参考資料・出典", "出典", "参考文献", "参照元一覧", "【参考】", "References", "出典・参考URL"]) {
+      expect(isSourceSectionHeading(heading), heading).toBe(true);
+    }
+    for (const heading of ["参考にしたい考え方", "出典の書き方", "よくある質問（FAQ）"]) {
+      expect(isSourceSectionHeading(heading), heading).toBe(false);
+    }
+  });
+});
+
+describe("findSourceNameMentions", () => {
+  test("finds publisher and document names in the body with a snippet", () => {
+    const html =
+      "<h2>資金繰りの確認手順</h2><p>中小企業基盤整備機構の資金繰りQ&amp;Aでも、支払い予定の確認を勧めています。</p>" +
+      '<section class="aio-source-block"><h2>参考資料・出典</h2><p>中小企業基盤整備機構「資金繰りQ&amp;A」</p></section>';
+
+    expect(
+      findSourceNameMentions(html, [
+        { publisher: "中小企業基盤整備機構", title: "資金繰りQ&A" },
+        { publisher: "中小企業庁", title: "経営改善計画策定支援" },
+      ]),
+    ).toEqual([
+      {
+        name: "中小企業基盤整備機構",
+        snippet: "中小企業基盤整備機構の資金繰りQ&Aでも、支払い予定の確認を勧めています。",
+      },
+      { name: "資金繰りQ&A", snippet: "中小企業基盤整備機構の資金繰りQ&Aでも、支払い予定の確認を勧めています。" },
+    ]);
+  });
+
+  test("checks extra texts such as FAQ answers and ignores short names", () => {
+    expect(
+      findSourceNameMentions("<p>本文</p>", [{ publisher: "庁", title: "手引" }, { publisher: "中小企業庁", title: "" }], [
+        "相談先は中小企業庁の窓口です。",
+      ]),
+    ).toEqual([{ name: "中小企業庁", snippet: "相談先は中小企業庁の窓口です。" }]);
+  });
+});
+
+describe("mergeAbsorbedSources", () => {
+  const fallback: RenderableSource = {
+    url: "https://example.com/reference",
+    publisher: "",
+    title: "Reference page",
+    usageNotes: "",
+    origin: "fallback",
+    declaredIndex: null,
+    explicitLabel: false,
+  };
+
+  test("takes a body label as a pair instead of mixing it with a guessed page title", () => {
+    const [merged] = mergeAbsorbedSources([fallback], [
+      { url: "https://example.com/reference", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+    ]);
+    expect(formatSourceLabel(merged)).toBe("中小企業庁「経営改善計画策定支援」");
+  });
+
+  test("keeps a label the editor or the AI set explicitly", () => {
+    const declared = { ...fallback, origin: "declared" as const, declaredIndex: 0, explicitLabel: true, publisher: "金融庁", title: "資金繰り支援" };
+    const [merged] = mergeAbsorbedSources([declared], [
+      { url: "https://example.com/reference", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+    ]);
+    expect(formatSourceLabel(merged)).toBe("金融庁「資金繰り支援」");
+  });
+
+  test("adds new body sources after the listed ones and skips excluded URLs", () => {
+    const merged = mergeAbsorbedSources(
+      [fallback],
+      [
+        { url: "https://competitor.example.com/a", publisher: "", title: "比較記事" },
+        { url: "https://example.org/guide", publisher: "金融庁", title: "資金繰り支援" },
+      ],
+      new Set([canonicalSourceUrlKey("https://competitor.example.com/a")]),
+    );
+    expect(merged.map((source) => [source.url, source.origin])).toEqual([
+      ["https://example.com/reference", "fallback"],
+      ["https://example.org/guide", "absorbed"],
+    ]);
+  });
+});
+
+describe("updateDeclaredSourceLabel", () => {
+  const declaredSources = [
+    { url: "https://example.com/a", publisher: "中小企業庁", title: "経営改善計画策定支援", usage_notes: "条件" },
+    { url: "https://example.com/b", title: "旧タイトル", usage_notes: "" },
+  ];
+  const listed: RenderableSource[] = [
+    { url: "https://example.com/a", publisher: "中小企業庁", title: "経営改善計画策定支援", usageNotes: "条件", origin: "declared", declaredIndex: 0, explicitLabel: true },
+    { url: "https://example.com/b", publisher: "", title: "旧タイトル", usageNotes: "", origin: "declared", declaredIndex: 1, explicitLabel: false },
+  ];
+
+  test("changes only the edited declaration and stores the publisher as typed", () => {
+    const next = updateDeclaredSourceLabel(declaredSources, listed, listed[1], { publisher: "金融庁 " });
+    expect(next).toEqual([
+      declaredSources[0],
+      { url: "https://example.com/b", publisher: "金融庁 ", title: "旧タイトル", usage_notes: "" },
+    ]);
+    expect(declaredSources[1]).not.toHaveProperty("publisher");
+  });
+
+  test("keeps the stored text of the field the editor did not touch", () => {
+    const stored = [{ url: "https://example.com/a", publisher: "中小企業庁", title: "中小企業庁 経営改善計画策定支援", usage_notes: "" }];
+    const shown: RenderableSource[] = [
+      { url: "https://example.com/a", publisher: "中小企業庁", title: "経営改善計画策定支援", usageNotes: "", origin: "declared", declaredIndex: 0, explicitLabel: true },
+    ];
+    expect(updateDeclaredSourceLabel(stored, shown, shown[0], { publisher: "中小企業庁 " })).toEqual([
+      { url: "https://example.com/a", publisher: "中小企業庁 ", title: "中小企業庁 経営改善計画策定支援", usage_notes: "" },
+    ]);
+  });
+
+  test("turns the listed fallback and body sources into declarations so the list stays the same", () => {
+    const fallbackList: RenderableSource[] = [
+      { url: "https://example.com/ref", publisher: "", title: "Reference page", usageNotes: "", origin: "fallback", declaredIndex: null, explicitLabel: false },
+      { url: "https://example.org/guide", publisher: "金融庁", title: "資金繰り支援", usageNotes: "", origin: "absorbed", declaredIndex: null, explicitLabel: false },
+    ];
+    const next = updateDeclaredSourceLabel([], fallbackList, fallbackList[0], { publisher: "中小企業庁", title: "経営改善計画策定支援" });
+    expect(next).toEqual([
+      { url: "https://example.com/ref", publisher: "中小企業庁", title: "経営改善計画策定支援", usage_notes: "" },
+      { url: "https://example.org/guide", publisher: "金融庁", title: "資金繰り支援", usage_notes: "" },
+    ]);
+  });
+});

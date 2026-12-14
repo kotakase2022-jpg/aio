@@ -3,33 +3,51 @@ import type { ArticleDraft, ArticleImage, AuthorInput, FaqItem } from "@/types/a
 import { sanitizeArticleHtml } from "@/lib/article-html";
 import { convertTablesToProse, mainQuestionHeadings, resolveArticleStructure, type ArticlePresentation } from "@/lib/article-presentation";
 import {
-  articleContainsCanonicalSourceLink,
-  canonicalSourceUrlKey,
-  decodeHtmlAmpersands,
-  isUnusableFetchedSourceUrl,
-  normalizeSourceUrl,
-  unusableFetchedSourceUrlKeys,
-} from "@/lib/source-url";
+  absorbBodySourceSections,
+  buildSourceBlockHtml,
+  collectRenderableSources,
+  competitorOnlySourceKeys,
+  draftSourceInput,
+  mergeAbsorbedSources,
+  type AbsorbedSourceItem,
+  type RenderableSource,
+} from "@/lib/article-sources";
+import { applyPortableTableStyles } from "@/lib/article-table-style";
+import { articleContainsCanonicalSourceLink, decodeHtmlAmpersands } from "@/lib/source-url";
 
 type BuildDraftArticleHtmlOptions = {
   imageUrlResolver?: (url: string) => string;
 };
 
 const authorSectionHeading = "この記事の執筆者";
+export const FAQ_SECTION_HEADING = "よくある質問（FAQ）";
 
 export function buildDraftArticleHtml(
   draft: ArticleDraft,
   options: BuildDraftArticleHtmlOptions = {},
 ) {
+  const article = buildArticleBeforeSources(draft, options);
+  // Inline table styles are added after sanitizing, which drops every style attribute.
+  return applyPortableTableStyles(
+    sanitizeArticleHtml(appendManagedSourceBlock(article.html, article.sources)),
+  );
+}
+
+/** Body, FAQ, and author block of the export, with the sources its 参考資料・出典 block lists. */
+function buildArticleBeforeSources(draft: ArticleDraft, options: BuildDraftArticleHtmlOptions = {}) {
   const publicBody = removeInternalProcessNotes(draft.editedBodyHtml);
   const withImages = replaceDraftImageReferences(publicBody, draft.images, options);
-  const withFaq = buildPresentedArticleBody(withImages, draft.faqItems, {
+  // A source list written in the body moves to the managed 参考資料・出典 block at the end.
+  const absorbedSources = absorbBodySourceSections(withImages);
+  const withFaq = buildPresentedArticleBody(absorbedSources.html, draft.faqItems, {
     ...draft.inputPayload,
     articleStructure: draft.aiResult.resolved_article_structure ?? draft.inputPayload.articleStructure,
   },
     draft.aiResult.content_policy_version === 2);
-  const withAuthor = appendAuthorBlockWhenNeeded(withFaq, draft.author, options);
-  return sanitizeArticleHtml(appendSourceBlockWhenNeeded(withAuthor, draft));
+  return {
+    html: appendAuthorBlockWhenNeeded(withFaq, draft.author, options),
+    sources: mergeDraftSources(draft, absorbedSources.items),
+  };
 }
 
 export function buildPresentedArticleBody(html: string, faqItems: FaqItem[], input: ArticlePresentation, newPolicy = false) {
@@ -149,8 +167,48 @@ function faqPlainText(value: string) {
     .trim();
 }
 
-export function appendSourceBlockWhenNeeded(html: string, draft: ArticleDraft) {
-  const sources = collectRenderableSources(draft);
+export function appendSourceBlockWhenNeeded(
+  html: string,
+  draft: ArticleDraft,
+  absorbedItems: AbsorbedSourceItem[] = [],
+) {
+  return appendManagedSourceBlock(html, mergeDraftSources(draft, absorbedItems));
+}
+
+export type DraftSourceListItem = RenderableSource & {
+  /** The body already links this URL, so the 参考資料・出典 block does not repeat it. */
+  linkedInBody: boolean;
+};
+
+/**
+ * The sources of the exported article, in the order of the 参考資料・出典 block. It uses the
+ * same body as buildDraftArticleHtml, so linkedInBody matches what the export leaves out.
+ */
+export function collectDraftSourceList(draft: ArticleDraft): DraftSourceListItem[] {
+  const article = buildArticleBeforeSources(draft);
+  const body = decodeHtmlAmpersands(removeManagedSourceBlock(article.html));
+  return article.sources.map((source) => ({
+    ...source,
+    linkedInBody: sourceUrlAlreadyVisible(source.url, body),
+  }));
+}
+
+function mergeDraftSources(draft: ArticleDraft, absorbedItems: AbsorbedSourceItem[]) {
+  return mergeAbsorbedSources(
+    collectRenderableSources(draft),
+    absorbedItems,
+    competitorOnlySourceKeys(draftSourceInput(draft)),
+  );
+}
+
+/**
+ * Replaces the managed 参考資料・出典 block at the end of the article. A source whose URL is
+ * already linked in the body is not repeated.
+ */
+export function appendManagedSourceBlock(
+  html: string,
+  sources: Array<{ url: string; publisher?: string; title?: string }>,
+) {
   const withoutManagedSources = removeManagedSourceBlock(html);
   if (sources.length === 0) {
     return withoutManagedSources;
@@ -241,21 +299,7 @@ function buildFaqBlockHtml(items: Array<{ question: string; answer: string }>) {
     })
     .join("\n");
 
-  return `<section class="aio-faq-block" aria-label="FAQ"><h2>FAQ</h2>\n${body}\n</section>`;
-}
-
-function buildSourceBlockHtml(sources: Array<{ url: string; title: string; usageNotes: string }>) {
-  const items = sources
-    .map((source) => {
-      const title = source.title || source.url;
-      const note = source.usageNotes ? ` <span>${escapeHtml(source.usageNotes)}</span>` : "";
-      return `<li><a href="${escapeHtmlAttribute(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(
-        title,
-      )}</a>${note}</li>`;
-    })
-    .join("\n");
-
-  return `<section class="aio-source-block" aria-label="参照元"><h2>参照元</h2>\n<ul>\n${items}\n</ul>\n</section>`;
+  return `<section class="aio-faq-block" aria-label="${FAQ_SECTION_HEADING}"><h2>${FAQ_SECTION_HEADING}</h2>\n${body}\n</section>`;
 }
 
 function buildAuthorBlockHtml(
@@ -436,7 +480,7 @@ function isFaqSectionHeading(headingHtml: string) {
     .toLowerCase()
     .replace(/[\s:：()（）【】\[\]・。、]+/g, "");
 
-  return /^(?:faq(?:よくある(?:ご)?質問)?|よくある(?:ご)?質問|q&a|質問と回答)$/.test(value);
+  return /^(?:faq(?:よくある(?:ご)?質問)?|よくある(?:ご)?質問(?:faq|q&a)?|q&a|質問と回答)$/.test(value);
 }
 
 function looksLikeFaqQuestion(value: string) {
@@ -519,88 +563,6 @@ function findUnclosedManagedSectionEnd(html: string, fromIndex: number) {
   const boundary = html.slice(searchFrom).search(/<h[1-2]\b|<section\b/i);
 
   return boundary >= 0 ? searchFrom + boundary : html.length;
-}
-
-function collectRenderableSources(draft: ArticleDraft) {
-  const seen = new Set<string>();
-  const unusableSourceKeys = unusableFetchedSourceUrlKeys(
-    [...draft.fetchedReferences, ...draft.fetchedCompetitors],
-  );
-  const declaredSources = draft.aiResult.sources.map((source) => ({
-    url: normalizeSourceUrl(source.url),
-    title: source.title.trim(),
-    usageNotes: publicSourceNote(source.usage_notes),
-  }));
-  const legacyFallbackSources = [
-    ...draft.fetchedReferences
-      .filter((source) => source.ok && source.evidenceUsable !== false)
-      .map((source) => ({
-      url: normalizeSourceUrl(source.url),
-      title: source.title?.trim() || source.url.trim(),
-      usageNotes: "",
-    })),
-    ...draft.inputPayload.references
-      .filter(
-        (source) =>
-          !isUnusableFetchedSourceUrl(source.url ?? "", unusableSourceKeys),
-      )
-      .map((source) => ({
-      url: normalizeSourceUrl(source.url ?? ""),
-      title: source.url?.trim() || "",
-      usageNotes: "",
-    })),
-    ...draft.fetchedCompetitors
-      .filter((source) => source.ok && source.evidenceUsable !== false)
-      .map((source) => ({
-      url: normalizeSourceUrl(source.url),
-      title: source.title?.trim() || source.url.trim(),
-      usageNotes: "",
-    })),
-    ...draft.inputPayload.competitors
-      .filter(
-        (source) =>
-          !isUnusableFetchedSourceUrl(source.url ?? "", unusableSourceKeys),
-      )
-      .map((source) => ({
-      url: normalizeSourceUrl(source.url ?? ""),
-      title: source.url?.trim() || "",
-      usageNotes: "",
-    })),
-    ...(draft.competitorResearch?.insights ?? [])
-      .filter((source) => !isUnusableFetchedSourceUrl(source.url, unusableSourceKeys))
-      .map((source) => ({
-        url: normalizeSourceUrl(source.url),
-        title: source.title.trim() || source.url.trim(),
-        usageNotes: "",
-      })),
-  ];
-
-  // New drafts declare only sources that support published claims. Older drafts may not
-  // have that field populated, so keep their historical URL fallback for compatibility.
-  return (declaredSources.some((source) => source.url)
-    ? declaredSources
-    : legacyFallbackSources)
-    .filter((source) => {
-      const sourceKey = canonicalSourceUrlKey(source.url);
-      if (!source.url || unusableSourceKeys.has(sourceKey) || seen.has(sourceKey)) {
-        return false;
-      }
-      seen.add(sourceKey);
-      return true;
-    })
-    .slice(0, 8);
-}
-
-function publicSourceNote(value: string) {
-  const note = value.trim();
-  if (
-    /(?:参照|競合)URLから本文を取得しました|入力フォームの(?:参照|競合)情報です|AI競合調査で参照した競合情報です/.test(
-      note,
-    )
-  ) {
-    return "";
-  }
-  return note;
 }
 
 function sourceUrlAlreadyVisible(url: string, html: string) {
