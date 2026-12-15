@@ -7,6 +7,7 @@
   - Send Aizawa the evening reply. It is drafted outside this repository and has not been sent.
   - After the site side lifts its server's overseas REST restriction and exposes コラム to the REST API, retest 「投稿先」 and a draft post to コラム (section 3e).
   - Clean up own test records, with approval.
+  - Dependency audit PR kotakase2022-jpg/aio#66 (section 6): the owner decides on the merge. It changes dev-only packages, so no release is needed for it.
   - The session handoff of 2026-11-24 (`docs/session-handoff-2026-11-24.md`) is completed.
 - Loop: 10
 - Loop number inferred from: Loop 9 (Codex, 11/13) handed off to Claude Code; this is the first Claude record after it, for Aizawa's 11/16 re-verification items ② and ③.
@@ -18,7 +19,8 @@
 - 2026-12-15: on the owner's instruction, the answers to the 12/14 request were posted as comments on Aizawa's request document, one per item and one with the questions for them (section 3f). The document lets us comment only.
 - 2026-12-15: Aizawa answered, relayed by the owner in chat: the changes are fine, proceed as they are. So competitor articles stay out of 参考資料・出典, and each source keeps 参照ページ (they did not ask for the URL). On the Japanese quality, they will first check how much it improved after the release. If needed, they will consider a model change under the same conditions, or an AI pass after generation that fixes only unnatural expressions. The owner then asked for the release without a further approval.
 - 2026-12-15 15:46 JST: PR #63 released (`dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv`, section 2): table styles, the 参考資料・出典 block, the FAQ order and the writing rules for pasting into WordPress.
-- Last updated: 2026-12-15 16:00 JST (Claude Code, local Windows session, worktree `.claude/worktrees/aizawa-dec14-paste-format`)
+- 2026-12-15: dependency audit, a task separate from the customer work. PR kotakase2022-jpg/aio#66 (branch `claude/dec15-dependency-audit`) updates the dev-only packages within their ranges and leaves the production cheerio chain as it is (section 6). Not merged and not released: both are the owner's call.
+- Last updated: 2026-12-15 16:40 JST (Claude Code, local Windows session, worktree `.claude/worktrees/eager-morse-dcf9ae`, dependency audit)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -242,6 +244,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Code: `src/lib/wordpress-rejection-hints.ts` (new), `src/lib/server/wordpress.ts`, `src/components/aio/article-generator-app.tsx`.
   - Tests: `tests/integration/wordpress-post-destination.integration.test.ts`, `tests/integration/wordpress.integration.test.ts`, `tests/e2e/aio-workflow.spec.ts`.
   - Docs: this file, `docs/aizawa-nov24-wordpress-destination.md`.
+- Dependency audit (12/15, PR #66): `package-lock.json` (dev-only packages; `package.json` unchanged), this file.
 
 ## 5. Current Status
 - Local quality gate: see section 9 (all steps run in this session on 2026-11-16).
@@ -258,7 +261,17 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - Accepted by the owner as known limitations (11/17): the late-write duplicate window and the browser clock jump (sections 3b and 7). A full guard needs a save-RPC migration; a follow-up task was suggested.
 - Security, separate task (owner, 11/17): `src/app/api/demo-auth/route.ts` accepts a default code committed in this public repository when `DEMO_ACCESS_CODE` is unset. The owner confirms the production `DEMO_ACCESS_CODE` holds a strong, non-default value (sets it and redeploys if not), then the fallback is removed. Production specifics are reported to the owner directly, not in this public repository.
 - Log sync on save/post beyond the 100 most recently updated jobs: fixed in PR #53 and released on 11/17 (v7 + app); the new path is confirmed on production.
-- Dev-only dependencies: `npm audit` reports 7 moderate advisories (typescript-eslint chain, minimatch); production dependencies 0.
+- Dependencies, `npm audit` on 2026-12-15 after PR #66 (before it: 1 critical and 11 moderate):
+  - Dev-only: 0. PR #66 updated, within the existing ranges (only `package-lock.json` changed):
+    - cross-spawn 7.0.6 → 7.1.2: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f (high). Windows argument escaping through `cmd.exe`; only eslint's `--inspect-config` and `--env-info` use it.
+    - typescript-eslint 8.72.1 → 8.76.0, which brings minimatch 10.2.6 → 11.0.13: GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (moderate).
+  - Production: 4 moderate, all one chain: cheerio 1.2.0 → cheerio-select 2.1.0 → css-select 5.2.2 → css-what 6.2.2 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff). Not updated:
+    - Only css-what 8.1.0 has the fix, and it is ESM-only since 8.0.0. No released cheerio or cheerio-select accepts it: cheerio-select 2.1.0 (2022, the latest) asks for css-what ^6.1.0 and css-select ^5.1.0. Its main branch moves to css-what ^8.1.0 together with css-select 7, domhandler 6 and domutils 4, but that is not released.
+    - Not reachable in this app: all three need an untrusted selector passed to css-what's `parse()` or `stringify()`. Every cheerio selector in `src/` is a fixed string in the code. Article HTML and fetched pages are parsed by parse5 and htmlparser2, not css-what.
+    - `npm audit fix --force` would install cheerio 0.22.0 (2016). That is a downgrade: it keeps css-what 2.1.3 (GHSA-2xp8-p559-r942) and adds 4 high advisories (lodash.pick, nth-check). Do not run it.
+    - An `overrides` entry that forces css-what 8.1.0 clears `npm audit`. In an isolated copy it passed typecheck, all 715 tests and the build; E2E was not run. It is outside the ranges that cheerio-select and css-select declare, and no upstream release ships that combination, so it was not adopted. It stays an option for the owner.
+    - Revisit when cheerio releases a version on css-what 8.1.0 or later: update cheerio and run the quality gate. The article HTML tests (`article-sources`, `draft-html`, `article-table-style` and others) cover the selectors.
+  - GitHub Dependabot on main before PR #66: 6 open alerts. High 2 (cross-spawn), medium 4 (minimatch 2, css-what 2). After the merge only the 2 css-what alerts should stay open. Dependabot has no alert for GHSA-ghv9-86vm-4v8m or GHSA-2xp8-p559-r942, which npm audit lists. They are fixed in the same versions as the alerts it shows: cross-spawn 7.1.0 (done) and css-what 8.1.0 (not done).
 - The other Vercel account used first has no two-factor authentication (CLI warning). Its three tokens created for this release are unused now and can be revoked; the `kotakase2022-jpg` token saved on environment `aio` should be revoked when no longer needed.
 - WordPress post requests have no client timeout (existing reservation prevents duplicates).
 - WordPress errors:
@@ -341,6 +354,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
       - Outside the diff: `generic-phrases` and `verbose-ai-phrasing` counted source titles in the block (3 titles with 一般的に failed the check). They now skip the block.
     - Found while checking the same code after `44ea0dd`: a list number written before a label (1. 中小企業庁「…」) became part of the publisher. Fixed in the next commit, with a test that fails on the previous code.
     - Merged at 15:44 JST on 12/15 without a CodeRabbit review of `44ea0dd` and `42524d4`: the owner asked to release without waiting for its hourly limit. CI PASS on `42524d4`; no review thread was open, and Codex left no comment on those commits.
+- PR kotakase2022-jpg/aio#66 (dependency audit): CodeRabbit reviews it when it opens; its result and the response are recorded on the PR.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -388,6 +402,10 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - After the fixes for the CodeRabbit re-review of `7e5fcb1`, `npm run quality` PASS again in one run: 714 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
   - After the list-number fix, `npm run quality` PASS again in one run: 715 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
   - CI on the PR head `42524d4` PASS (typecheck, lint, tests, E2E, build). Production checks after the release are in section 2.
+- 12/15 (dependency audit, PR #66), local Windows session, with the project config (Chrome channel) and `E2E_PORT=4391`:
+  - `npm run quality` PASS in one run on the updated lockfile: typecheck, lint and integrity (67 files); 61 files and 715 tests; contract 15; coverage S/B/F/L 89.24/80.65/93.43/89.91% (the same as the final tree of PR #63); E2E 91/91; build.
+  - `npm audit`: 1 critical and 11 moderate before, 4 moderate after (the cheerio chain). `npm audit --omit=dev`: 4 moderate before and after. Every changed lockfile entry is `dev: true`.
+  - The css-what override check (section 6) ran in a copy outside the repository. There `openai-live-artifacts` failed once only because the copy sat inside the OS temp folder, which that helper accepts as an artifact folder. With TEMP pointed elsewhere, all 715 tests passed.
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
@@ -403,6 +421,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 3. The 401/403 hints of PR #61 are released (section 2). Checking the credentials on 保存 is not done. It is a possible separate task.
 4. Access code: done by the owner on 11/17 (production value set, session secret rotated). Remove the code fallback in `src/app/api/demo-auth/route.ts` as a separate task (open PR #55 replaces the shared code with per-user login; review it separately).
 5. Cleanup, with approval: the three own test articles in section 12. Revoke Vercel tokens that are no longer needed and the Supabase token if unneeded.
+6. Dependency audit PR #66 (section 6): the owner decides on the merge. It changes dev-only packages, so no release is needed for it. When cheerio releases a version on css-what 8.1.0 or later, update it in its own PR.
 
 ## 11. Suggested Review Scope for Codex
 - `listGenerationLogsPage` (three storage paths) and `decodeGenerationLogCursor` input validation.
