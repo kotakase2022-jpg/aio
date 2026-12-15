@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { sampleArticleResult, sampleFormPayload } from "../fixtures/article";
+import { buildDraftArticleHtml } from "@/lib/draft-html";
+import { createSampleDraft, sampleArticleResult, sampleFormPayload } from "../fixtures/article";
 import { deltaNov11Form } from "../fixtures/delta-nov11";
 
 vi.mock("@/lib/server/openai", () => ({
@@ -18,12 +19,17 @@ describe("generateAioArticle", () => {
     const source = { title: "手動入力テキスト", url: "manual-text", usage_notes: "比較軸の整理" };
     vi.mocked(createStructuredResponse).mockResolvedValue({ ...sampleArticleResult, sources: [...sampleArticleResult.sources, source], body_html: `${sampleArticleResult.body_html}<p>${note}</p><p>顧客の手動入力テキストを分析する業務です。</p>` });
     const result = await generateAioArticle({ form: sampleFormPayload, fetchedReferences: [], fetchedCompetitors: [] });
-    expect(result.sources).toEqual(sampleArticleResult.sources);
+    // publisher is always stored as a string so the label is never guessed again later.
+    expect(result.sources).toEqual(sampleArticleResult.sources.map((item) => ({ ...item, publisher: "" })));
     // A descriptive provenance sentence may contain facts; retain it and flag for human editing.
     expect(result.body_html).toContain(note);
     expect(result.body_html).toContain("顧客の手動入力テキストを分析する業務です。");
     expect(result.editor_warnings).toEqual(expect.arrayContaining([expect.stringContaining(note), expect.stringContaining("manual-text")]));
-    expect(result.body_html).toContain(sampleArticleResult.sources[0].url);
+    // The source list is rendered at export from sources, not stored in body_html.
+    expect(result.body_html).not.toContain("aio-source-block");
+    expect(buildDraftArticleHtml(createSampleDraft({ aiResult: result, editedBodyHtml: result.body_html }))).toContain(
+      `href="${sampleArticleResult.sources[0].url}"`,
+    );
   });
 
   test.each([
@@ -110,6 +116,41 @@ describe("generateAioArticle", () => {
 
     expect(result.body_html).not.toContain("<script>");
     expect(result.image_prompts).toEqual([]);
+  });
+
+  test("moves a body 参考資料 section into sources and keeps tool-managed headings out of the outline", async () => {
+    const { createStructuredResponse } = await import("@/lib/server/openai");
+    const { generateAioArticle } = await import("@/lib/server/article-generation");
+    const guideUrl = "https://example.org/guide";
+    vi.mocked(createStructuredResponse).mockResolvedValueOnce({
+      ...sampleArticleResult,
+      headings: [
+        ...sampleArticleResult.headings,
+        { level: "h2", text: "よくある質問（FAQ）" },
+        { level: "h2", text: "参考資料・出典" },
+      ],
+      body_html: `${sampleArticleResult.body_html}<h2>参考資料・出典</h2><p>金融庁「資金繰り支援」<br>（<a href="${guideUrl}">参照ページ</a>）</p>`,
+    });
+
+    const result = await generateAioArticle({
+      form: { ...sampleFormPayload, imageCount: 1 },
+      fetchedReferences: [],
+      fetchedCompetitors: [],
+      competitorResearch: null,
+    });
+
+    expect(result.headings.map((heading) => heading.text)).toEqual(
+      sampleArticleResult.headings.map((heading) => heading.text),
+    );
+    expect(result.image_prompts[0].prompt).not.toContain("参考資料・出典");
+    expect(result.body_html).not.toContain("参考資料・出典");
+    expect(result.body_html).not.toContain(guideUrl);
+    expect(result.sources).toContainEqual(
+      expect.objectContaining({ url: guideUrl, publisher: "金融庁", title: "資金繰り支援" }),
+    );
+    expect(buildDraftArticleHtml(createSampleDraft({ aiResult: result, editedBodyHtml: result.body_html, faqItems: [], images: [] }))).toContain(
+      `<p>金融庁「資金繰り支援」<br />（<a href="${guideUrl}" target="_blank" rel="noopener noreferrer">参照ページ</a>）</p>`,
+    );
   });
 
   test("normalizes missing image prompts up to requested boundary count", async () => {
@@ -255,8 +296,8 @@ describe("generateAioArticle", () => {
     expect(result.body_html).toContain("aio-key-takeaways");
     expect(result.body_html).toContain("<ul>");
     expect(result.body_html).not.toContain("aio-faq-block");
-    expect(result.body_html).toContain("aio-source-block");
-    expect(result.body_html).toContain("https://example.com/reference");
+    expect(result.body_html).not.toContain("aio-source-block");
+    expect(result.sources.map((item) => item.url)).toContain("https://example.com/reference");
     expect(result.body_html).not.toContain("一人親方はいつ加入条件を確認すべきですか");
     expect(result.faq_items[0]).toEqual({
       question: "一人親方はいつ加入条件を確認すべきですか",
@@ -462,7 +503,23 @@ describe("generateAioArticle", () => {
     expect(call?.instructions).toContain("Do not state uncertain facts as facts");
     expect(call?.instructions).toContain("When using numbers, percentages, costs");
     expect(call?.instructions).toContain("keyword numerals");
-    expect(call?.instructions).toContain("keep the actual URLs visible in body_html");
+    // 12/14: sources are listed by the tool at the end; the body explains without naming them.
+    expect(call?.instructions).not.toContain("keep the actual URLs visible in body_html");
+    expect(call?.instructions).toContain(
+      "Do not name the reference or competitor organizations, documents, pages, or articles in body_html",
+    );
+    expect(call?.instructions).toContain("Exception: a name the reader needs to understand or act");
+    expect(call?.instructions).toContain("Do not write 参考資料, 出典, or 参照元 sections");
+    expect(call?.instructions).toContain("set publisher to the organization or site name");
+    expect(call?.instructions).toContain("do not list URLs from competitors, fetchedCompetitors, or competitorResearch");
+    expect(call?.instructions).toContain("Give each table a header row of <th> cells inside <thead>");
+    expect(call?.instructions).toContain("〜が焦点です");
+    expect(call?.instructions).toContain(
+      "修正前「支払い予定が焦点です。」 修正後「支払いがいつ発生するかを確認する必要があります。」",
+    );
+    expect(call?.instructions).toContain("follow on the first reading");
+    expect(call?.instructions).toContain("Explain technical terms and abbreviations");
+    expect(input.task).toContain("本文・見出し・FAQでは参照元や競合の機関名・資料名に触れず");
     expect(call?.instructions).toContain("Respect payload.form.wordCount");
     expect(call?.instructions).toContain("target visible Japanese body text length");
     expect(call?.instructions).toContain("90-110%");
@@ -891,7 +948,7 @@ describe("generateAioArticle", () => {
     );
   });
 
-  test("keeps a declared competitor source URL visible when the generated body omits it", async () => {
+  test("does not list a declared competitor source in 参考資料・出典", async () => {
     const { createStructuredResponse } = await import("@/lib/server/openai");
     const { generateAioArticle } = await import("@/lib/server/article-generation");
     vi.mocked(createStructuredResponse).mockResolvedValueOnce({
@@ -943,8 +1000,32 @@ describe("generateAioArticle", () => {
       },
     });
 
-    expect(result.body_html).toContain("aio-source-block");
-    expect(result.body_html).toContain("https://example.com/competitor-source");
+    const exported = buildDraftArticleHtml(
+      createSampleDraft({
+        aiResult: result,
+        editedBodyHtml: result.body_html,
+        competitorResearch: {
+          summary: "競合記事は料金表、導入期間、補助金申請を前面に出している。",
+          queries: ["aio competitor"],
+          insights: [
+            {
+              url: "https://example.com/competitor-source",
+              title: "競合LP",
+              majorPoints: ["料金表"],
+              differentiationPoints: ["運用定着"],
+              recommendations: [],
+            },
+          ],
+        },
+      }),
+    );
+
+    // The declaration is kept for the editor, but a competitor article is not a source of the article.
+    expect(result.sources.map((item) => item.url)).toContain("https://example.com/competitor-source");
+    expect(result.body_html).not.toContain("aio-source-block");
+    expect(exported).not.toContain("https://example.com/competitor-source");
+    expect(exported).toContain('href="https://example.com/reference"');
+    expect(result.aio_score_self_evaluation.improvements.join(" ")).not.toContain("https://example.com/competitor-source");
   });
 
   test("does not append unsafe source URLs to generated body HTML", async () => {
@@ -1334,7 +1415,10 @@ describe("generateAioArticle", () => {
       },
     });
 
+    const exported = buildDraftArticleHtml(createSampleDraft({ aiResult: result, editedBodyHtml: result.body_html }));
+
     expect(result.body_html).not.toContain("https://example.com/unused-competitor");
-    expect(result.body_html).toContain("https://example.com/reference");
+    expect(exported).not.toContain("https://example.com/unused-competitor");
+    expect(exported).toContain('href="https://example.com/reference"');
   });
 });

@@ -1,6 +1,14 @@
 import { sanitizeArticleHtml } from "@/lib/article-html";
 import * as cheerio from "cheerio";
-import { appendFaqBlockWhenNeeded, buildPresentedArticleBody } from "@/lib/draft-html";
+import { appendFaqBlockWhenNeeded, appendManagedSourceBlock, buildPresentedArticleBody } from "@/lib/draft-html";
+import {
+  absorbBodySourceSections,
+  collectRenderableSourcesFromInput,
+  isSourceSectionHeading,
+  normalizeSourceLabelParts,
+  type AbsorbedSourceItem,
+  type SourceCollectionInput,
+} from "@/lib/article-sources";
 import { buildPresentationInstruction, convertTablesToProse, readArticleStructure, readElementMode, resolveArticleStructure } from "@/lib/article-presentation";
 import { evaluatePublicationReadiness } from "@/lib/publication-quality";
 import { articleGenerationSchema } from "@/lib/server/ai-schemas";
@@ -11,16 +19,13 @@ import { evaluateImageAltQuality } from "@/lib/image-alt-quality";
 import { evaluateMetaDescriptionQuality } from "@/lib/meta-description-quality";
 import { primaryInformationLabels } from "@/lib/primary-information";
 import { truncatePromptLine } from "@/lib/prompt-text";
-import {
-  articleContainsCanonicalSourceLink,
-  isUnusableFetchedSourceUrl,
-  unusableFetchedSourceUrlKeys,
-} from "@/lib/source-url";
+import { canonicalSourceUrlKey, normalizeSourceUrl } from "@/lib/source-url";
 import { evaluateTitleQuality } from "@/lib/title-quality";
 import { compactOptionalText, truncateText } from "@/lib/utils";
 import type {
   ArticleGenerationResult,
   AudienceType,
+  SourceItem,
 } from "@/types/aio";
 
 export type ArticleGenerationPayload = {
@@ -51,13 +56,13 @@ export async function generateAioArticle(payload: ArticleGenerationPayload): Pro
       structureInstruction,
       "Create original article drafts from the provided reference and competitor material.",
       "Do not copy source phrasing. Do not state uncertain facts as facts.",
-      "The article must be useful for AI answer engines: clear definitions, concise sentences, structure appropriate to the selected article type, lists or tables when useful, a separately managed FAQ, and source notes.",
-      "When using tables, make them useful decision tables. Avoid thin tables with only 項目/内容 or 概要/説明; include comparison axes, conditions, costs, timing, owner/team, caveats, source notes, or field observations.",
+      "The article must be useful for AI answer engines: clear definitions, concise sentences, structure appropriate to the selected article type, and lists or tables when useful. The tool appends the supplemental FAQ (from faq_items) and the 参考資料・出典 list (from sources) after body_html, so body_html contains neither.",
+      "When using tables, make them useful decision tables. Give each table a header row of <th> cells inside <thead> (column labels such as 比較軸, 融資, ファクタリング) and put the data rows in <tbody>. Avoid thin tables with only 項目/内容 or 概要/説明; include comparison axes, conditions, costs, timing, owner/team, caveats, or field observations.",
       "Treat payload.form.theme as the editorial brief. Reflect its topic, keywords, target reader, search intent, and article goal in the title, opening answer, headings, examples, FAQ, tags, and categories.",
       "When target reader or audience text includes explicit roles or job titles, preserve at least one role phrase in the opening answer and return the same audience signal in at least one heading, example, or FAQ item.",
       "If the target reader lists multiple roles separated by commas, do not collapse them into one broad team label. Reuse each explicit role phrase, or a very close natural equivalent, at least once across body_html, headings, examples, or FAQ.",
       "When competitor material or competitorResearch is provided, use it to identify comparison axes, missing perspectives, objections, and differentiation points. Do not merely summarize competitors.",
-      "Do not paste long reference or competitor passages verbatim. Keep source meaning and facts, then rewrite them as definitions, decision criteria, caveats, comparison axes, or source notes.",
+      "Do not paste long reference or competitor passages verbatim. Keep source meaning and facts, then rewrite them as definitions, decision criteria, caveats, or comparison axes.",
       "Treat payload.form.primaryInfo as high-priority first-party information. Use it to add original field observations, concrete examples, company-specific viewpoints, caveats, and practical nuance so the article does not become commodity content.",
       "Treat payload.form.primaryInfoTypes as the declared evidence categories for primaryInfo. Use those categories to frame attribution and article structure, but rely on the concrete primaryInfo text for factual details.",
       "When primaryInfo is provided, weave it naturally into the introduction, examples, body sections, and key takeaways. Do not overstate it as universal fact; attribute it as company experience or observed tendency when appropriate.",
@@ -65,28 +70,32 @@ export async function generateAioArticle(payload: ArticleGenerationPayload): Pro
       "If primaryInfo is long, do not reuse a full clause as-is. Break it into observed problem, affected reader, operational cause, decision criterion, and caveat, then write those pieces in new sentences.",
       "Make the first 400 Japanese characters answer-first: state the conclusion, definition, or most important editorial judgment before background explanation.",
       "Do not open with boilerplate framing such as 本記事では, この記事では, 近年, について解説します, を紹介します, in this article, or this article explains. Start with a concrete conclusion, definition, reader decision, field observation, condition, or caveat.",
-      "Avoid commodity content and generic AI-like filler. Do not lean on vague phrases such as 近年, 重要です, 一般的に, 多くの場合, 重要になります, 注目されています, 求められます, 欠かせません, と言えるでしょう, いかがでしょうか, 本記事では, わかりやすく解説, 詳しく解説, を紹介します, 効率化につながります, 品質向上につながります, in this article, this article explains, it is important to, various, many companies, can help, improve efficiency, should consider, recommended to, best practices, streamline, enhance productivity, leverage, today's fast-paced digital landscape, today's digital landscape, today's rapidly evolving landscape, ever-evolving landscape, comprehensive guide, delve into, navigate the complexities, game-changer, unlock the potential, empower businesses, in conclusion, it is worth noting that, or at the end of the day unless they are genuinely necessary and supported by the material.",
-      "Avoid verbose AI-like predicates such as することができます, することが可能です, 可能となります, することが重要です, it is important to, in order to, or utilize. Prefer shorter, more concrete verbs such as 確認します, 分けます, 判断します, 減らせます, or できます when accurate.",
+      "Avoid commodity content and generic AI-like filler. Do not lean on vague phrases such as 近年, 一般的に, 多くの場合, 注目されています, と言えるでしょう, いかがでしょうか, 本記事では, わかりやすく解説, 詳しく解説, を紹介します, 効率化につながります, 品質向上につながります, in this article, this article explains, it is important to, various, many companies, can help, improve efficiency, should consider, recommended to, best practices, streamline, enhance productivity, leverage, today's fast-paced digital landscape, today's digital landscape, today's rapidly evolving landscape, ever-evolving landscape, comprehensive guide, delve into, navigate the complexities, game-changer, unlock the potential, empower businesses, in conclusion, it is worth noting that, or at the end of the day unless they are genuinely necessary and supported by the material.",
+      "Avoid verbose AI-like predicates such as することができます, することが可能です, 可能となります, it is important to, in order to, or utilize. Prefer shorter, more concrete verbs such as 確認します, 分けます, 判断します, 減らせます, or できます when accurate.",
+      "Natural column expressions such as 重要です, 重要になります, 必要があります, 求められます, 欠かせません, and 〜することが重要です are allowed when they fit the sentence. Do not repeat the same expression or sentence ending in consecutive sentences or many times across the article; vary the wording instead.",
+      "Write natural Japanese that a reader can follow on the first reading, not merely sentences whose meaning gets across. Keep each sentence's subject and predicate clear and put one point in each sentence. Avoid long noun chains, sentences made only of abstract nouns, and demonstratives such as これ or その点 whose referent is unclear. Explain technical terms and abbreviations in plain words the first time they appear.",
+      "Do not end sentences with stiff abstract-noun frames such as 〜が焦点です, 〜が論点です, 〜が鍵です, or 〜が肝です. Say with a verb what the reader should check, decide, or do. Example: 修正前「支払い予定が焦点です。」 修正後「支払いがいつ発生するかを確認する必要があります。」",
       "Avoid unsupported strong claims such as 必ず, 絶対に, 完全に, 誰でも, 唯一, すべて解決, or 確実に unless the source material proves them and the sentence includes conditions or caveats.",
       "When using numbers, percentages, costs, timing, counts, or performance-like claims, use only figures present in payload evidence. Preserve the figure's unit, target, conditions, date, exceptions, and source boundary. If evidence is missing, write 要確認 instead of inventing or generalizing the figure. Adding 約, 目安, or a generic caveat does not create evidence.",
       "When an input contains an 入力短縮 marker, treat it as incomplete evidence. Use the retained numeric/condition excerpts only with their stated scope, never infer the omitted passage, and mark any unresolved detail as 要確認.",
-      "If a number appears because it is part of a keyword or category label, such as a reader segment or service name, make that role explicit near the phrase or attach the source/context that provided it. Do not let keyword numerals read like unsupported research findings.",
-      "When reference URLs or source URLs are available, keep the actual URLs visible in body_html as source notes or links so the WordPress draft remains independently checkable after publishing.",
-      "Return in sources only the URLs actually used to support a definition, claim, condition, or comparison in the article. Keep title, URL, and a reader-facing note about what the source supports; never put acquisition status or internal workflow notes in usage_notes.",
+      "If a number appears because it is part of a keyword or category label, such as a reader segment or service name, make that role explicit near the phrase, for example by saying it is a category or service name. Do not let keyword numerals read like unsupported research findings.",
+      "Use reference and competitor material as the evidence behind the article, then explain it to the reader in natural sentences. Do not name the reference or competitor organizations, documents, pages, or articles in body_html, headings, faq_items, article_summary, or key_takeaways; avoid sentences such as 「〇〇機構の資金繰りQ&Aでも〜」 or 「〇〇の資料によると〜」. Exception: a name the reader needs to understand or act, such as a public program name, where to apply, or which office to consult, may appear where it explains the topic.",
+      "Do not write 参考資料, 出典, or 参照元 sections, source notes, or citation links in body_html. The tool lists the sources at the end of the article from sources.",
+      "Return in sources only the reference URLs actually used to support a definition, claim, condition, or comparison in the article; do not list URLs from competitors, fetchedCompetitors, or competitorResearch. For each source, set publisher to the organization or site name (for example 中小企業庁), title to the document or page name without the site name or brackets (for example 経営改善計画策定支援), and usage_notes to a short note for the editor about what the source supports; never put acquisition status or internal workflow notes in usage_notes.",
       "sources.url must be a real absolute HTTP(S) URL. For manual input without a URL, do not invent placeholders such as manual-text, and do not write acquisition notes such as 出典メモ：手動入力テキスト in public fields. Attribute meaningful first-party facts to the business in natural prose; preserve private provenance concerns in improvements.",
       "Use faq_items as the single canonical FAQ source for supplemental questions. The main Q&A body for FAQ-type articles belongs in body_html; it is distinct from the optional supplemental FAQ. Never duplicate questions across these two locations.",
-      "Do not expose the production process: 入力元には省略区間があるため, 入力情報には具体的な料率の根拠がないため, 競合記事では相談先の種類を広く挙げていますが and similar acquisition, missing-input or competitor-analysis commentary must NOT occur in public fields. Keep unresolved evidence and truncation cautions in aio_score_self_evaluation.improvements for the editor. Reader-facing cautions may say 個別の契約条件を確認してください without referring to the input or drafting process. Keep legitimate source attribution and links.",
+      "Do not expose the production process: 入力元には省略区間があるため, 入力情報には具体的な料率の根拠がないため, 競合記事では相談先の種類を広く挙げていますが and similar acquisition, missing-input or competitor-analysis commentary must NOT occur in public fields. Keep unresolved evidence and truncation cautions in aio_score_self_evaluation.improvements for the editor. Reader-facing cautions may say 個別の契約条件を確認してください without referring to the input or drafting process. Source attribution belongs in sources, not in body prose.",
       "Preserve scope independently in selected_title, meta_description, article_summary, key_takeaways, every table row, body paragraph and FAQ answer. A qualifier in another section does NOT cover a standalone summary or answer. Example: デルタのファクタリング相談では希望日の5営業日前 must never become a general financing deadline. Repeat デルタ and ファクタリング相談 near that figure, or omit the figure. Do not invent fees, success rates or durations. Clearly distinguish hypothetical examples from results.",
       "The first paragraph of body_html must be answer-first and include a definition or decision sentence using a natural Japanese form such as '...とは...を指します' when the topic allows it.",
       "Do not reuse the opening definition as the first H2/H3. After a definition-style opening, make the first heading a different editorial angle such as the reader's first decision, a failure pattern, a comparison axis, or an operational checkpoint.",
       "Write as a human editor who has interviewed the business: each major section should include at least one concrete decision criterion, field example, operational caveat, failure pattern, or source-backed detail.",
-      "Avoid thin H2/H3 sections. Every H2/H3 body should include at least two concrete signals such as a number, field observation, decision criterion, failure/risk note, team/cost/timing detail, or source/caveat note.",
-      "Across the full article, include at least three different types of editorial evidence: field observations, decision criteria, failure/risk notes, team/cost/timing details, and source/caveat notes.",
-      "Across body_html, explain concrete decisions, conditions, caveats, examples, costs, timing, responsible parties, and sources when the material supports them. Do not insert phrases such as 現場観察 or 競合記事では merely to satisfy an evaluator; use natural reader-facing attribution.",
-      "Before returning JSON, run one silent editorial self-review of selected_title, body_html, headings, faq_items, and meta_description. If any part sounds like commodity AI copy, lacks first-party/source evidence, uses unsupported claims, or opens with generic framing, revise that part before final output.",
+      "Avoid thin H2/H3 sections. Every H2/H3 body should include at least two concrete signals such as a number, field observation, decision criterion, failure/risk note, team/cost/timing detail, or caveat.",
+      "Across the full article, include at least three different types of editorial evidence: field observations, decision criteria, failure/risk notes, team/cost/timing details, and caveats or conditions.",
+      "Across body_html, explain concrete decisions, conditions, caveats, examples, costs, timing, and responsible parties when the material supports them. Do not insert phrases such as 現場観察 or 競合記事では merely to satisfy an evaluator; use natural reader-facing attribution.",
+      "Before returning JSON, run one silent editorial self-review of selected_title, body_html, headings, faq_items, and meta_description. If any part sounds like commodity AI copy, lacks first-party/source evidence, uses unsupported claims, opens with generic framing, reads as unnatural Japanese that a reader must reread, or names a reference or competitor source in the body, revise that part before final output.",
       "Make headings editorial and useful, not mechanical keyword strings. Vary sentence rhythm and endings so the body does not read like a template.",
       "Make title candidates specific and editorial. Avoid generic titles such as 重要なポイント, メリット, デメリット, まとめ, 概要, 基本, 活用方法, 注意点, 完全ガイド, 徹底解説, Best Practices, Strategy, Checklist, or Tips unless paired with a concrete reader decision, first-party insight, or comparison axis from the inputs.",
-      "Make faq_items specific enough for publication. Avoid generic questions such as よくある質問, メリットは何ですか, 注意点は何ですか, AIOとは何ですか, AIOはなぜ重要ですか, AIOはどのように活用できますか, What is AIO?, Why is AIO important?, How does it work?, What are the benefits?, or What are the benefits of AIO? Avoid generic FAQ answer filler such as can help, helps improve, improve efficiency, should consider, recommended to, best practices, streamline, enhance productivity, or leverage unless the sentence includes a concrete condition, source boundary, field example, or decision criterion. Each answer should include a condition, decision criterion, field example, caveat, source note, cost/timing/team detail, or competitor comparison when available.",
+      "Make faq_items specific enough for publication. Avoid generic questions such as よくある質問, メリットは何ですか, 注意点は何ですか, AIOとは何ですか, AIOはなぜ重要ですか, AIOはどのように活用できますか, What is AIO?, Why is AIO important?, How does it work?, What are the benefits?, or What are the benefits of AIO? Avoid generic FAQ answer filler such as can help, helps improve, improve efficiency, should consider, recommended to, best practices, streamline, enhance productivity, or leverage unless the sentence includes a concrete condition, source boundary, field example, or decision criterion. Each answer should include a condition, decision criterion, field example, caveat, cost/timing/team detail, or comparison with alternatives when available.",
       "When supplemental FAQ is needed, answer remaining reader questions with evidence and conditions, not keyword repetition. An empty faq_items array is correct when supplemental FAQ is none or unnecessary in automatic mode.",
       "Keep sentences short enough to read comfortably. Avoid single Japanese sentences over roughly 130 visible characters; split long sentences into conclusion, condition, exception, and example sentences.",
       "Do not start many consecutive sentences with the same connector such as また, さらに, そのため, 一方で, or このように. Mix short direct sentences, examples, conditions, and caveats instead.",
@@ -95,7 +104,7 @@ export async function generateAioArticle(payload: ArticleGenerationPayload): Pro
       "Do not use vague heading patterns such as 導入について, 注意点について, 活用方法, or メリットについて. Replace them with headings that reveal the editorial angle, such as which decision, failure, comparison, or field observation the section explains.",
       "Avoid mechanical heading sequences such as まず, 次に, 最後に, STEP1, STEP2, or generic '3つのポイント' unless the heading also states a concrete reader decision, failure pattern, comparison axis, or field observation.",
       "In aio_score_self_evaluation, explicitly judge concreteness, use of first-party information, source fidelity, and absence of AI-like generic phrasing.",
-      "Respect payload.form.wordCount as the target visible Japanese body text length, not as a token budget and not including HTML tags. Aim for 90-110% of the requested count and use 130% as a hard maximum, leaving buffer below the evaluator's 135% limit. For a 2,000-character request, keep visible body text below about 2,600 characters. If the draft is short, add concrete field examples, caveats, comparison axes, table rows, FAQ detail, or source notes rather than generic filler. If it is long, cut background explanation before cutting evidence.",
+      "Respect payload.form.wordCount as the target visible Japanese body text length, not as a token budget and not including HTML tags. Aim for 90-110% of the requested count and use 130% as a hard maximum, leaving buffer below the evaluator's 135% limit. For a 2,000-character request, keep visible body text below about 2,600 characters. If the draft is short, add concrete field examples, caveats, comparison axes, table rows, or FAQ detail rather than generic filler. If it is long, cut background explanation before cutting evidence.",
       "The main article body before FAQ, author, source, and other auxiliary blocks must still carry enough substance. For a 2,000-character request, keep that main body above about 1,500 visible Japanese characters by adding source-backed examples, decision criteria, caveats, table rows, or field observations, not filler.",
       "Respect payload.form.imageCount when creating image_prompts. Return zero image_prompts when imageCount is 0, otherwise return exactly that many prompts up to 3.",
       "Set aio_score_self_evaluation.score on a 0-100 scale. For example, return 86 for a strong draft, not 8.6.",
@@ -103,7 +112,7 @@ export async function generateAioArticle(payload: ArticleGenerationPayload): Pro
     ].join("\n"),
     input: JSON.stringify({
       task:
-        "AIO記事を日本語で生成してください。現在のフォーム入力、structureInstruction、regenerationInstructionから全文生成します。想定読者に役割名や職種名がある場合は自然な言い換えで読者の立場を反映してください。読者・構成・tableMode・supplementalFaqModeを優先してください。FAQ型は本文そのものを質問H2と回答中心にし、faq_itemsは末尾の補足FAQだけに使用します。表・補足FAQは自動/あり/なしの指定に従い、なしなら生成しません。入力の条件・対象・例外は要約・要点・表・FAQでも保持し、制作過程の説明は編集者用improvementsにだけ記載してください。本文はHTML込み9000文字以内、表示文字数はwordCountを目標の90〜110%、上限130%とします。結び文章は自然に反映し、image_promptsはimageCount枚（0なら空配列）返してください。",
+        "AIO記事を日本語で生成してください。現在のフォーム入力、structureInstruction、regenerationInstructionから全文生成します。想定読者に役割名や職種名がある場合は自然な言い換えで読者の立場を反映してください。読者・構成・tableMode・supplementalFaqModeを優先してください。FAQ型は本文そのものを質問H2と回答中心にし、faq_itemsは末尾の補足FAQだけに使用します。表・補足FAQは自動/あり/なしの指定に従い、なしなら生成しません。入力の条件・対象・例外は要約・要点・表・FAQでも保持し、制作過程の説明は編集者用improvementsにだけ記載してください。本文・見出し・FAQでは参照元や競合の機関名・資料名に触れず（制度名・申請先・相談窓口など説明に必要な名称は除く）、出典はsourcesにだけ入れてください。本文はHTML込み9000文字以内、表示文字数はwordCountを目標の90〜110%、上限130%とします。結び文章は自然に反映し、image_promptsはimageCount枚（0なら空配列）返してください。",
       payload: compactPayload,
     }),
     timeoutMs: ARTICLE_GENERATION_TIMEOUT_MS,
@@ -111,24 +120,28 @@ export async function generateAioArticle(payload: ArticleGenerationPayload): Pro
   });
   const { result, sourceWarnings } = normalizeGeneratedSources(rawResult);
   const normalizedHeadings = result.headings.filter(
-    (heading) => !isManagedFaqHeading(heading.text),
+    (heading) => !isToolManagedHeading(heading.text),
   );
 
-  const sourceUrls = collectSourceUrls(
-    result.sources,
-    [...compactPayload.fetchedReferences, ...compactPayload.fetchedCompetitors],
-  );
   const normalizedBody = compactPayload.form.tableMode === "none"
     ? convertTablesToProse(result.body_html) : result.body_html;
   const supplementalFaqItems = compactPayload.form.supplementalFaqMode === "none" ? [] : result.faq_items;
-  const sanitizedBodyHtml = ensureGeneratedSourceUrls(
-    ensureGeneratedBodyStructure(
-      appendFaqBlockWhenNeeded(sanitizeArticleHtml(normalizedBody), []),
-      result,
-    ),
-    sourceUrls,
+  // A source list the model wrote into the body moves to sources; the tool renders it at the end.
+  const absorbedSources = absorbBodySourceSections(sanitizeArticleHtml(normalizedBody));
+  const generatedSources = mergeAbsorbedGeneratedSources(result.sources, absorbedSources.items);
+  const renderableSources = collectRenderableSourcesFromInput(
+    generationSourceInput(payload, generatedSources),
   );
-  const finalHtmlForEvaluation = buildPresentedArticleBody(sanitizedBodyHtml, supplementalFaqItems, compactPayload.form, true);
+  const sourceUrls = renderableSources.map((source) => source.url);
+  const sanitizedBodyHtml = ensureGeneratedBodyStructure(
+    appendFaqBlockWhenNeeded(absorbedSources.html, []),
+    result,
+  );
+  // Evaluate the article as it is exported: body, supplemental FAQ, then 参考資料・出典.
+  const finalHtmlForEvaluation = appendManagedSourceBlock(
+    buildPresentedArticleBody(sanitizedBodyHtml, supplementalFaqItems, compactPayload.form, true),
+    renderableSources,
+  );
   const additionalPublicationTexts = [result.selected_title, result.meta_description, result.article_summary, ...result.key_takeaways];
   const qualityEvaluation = evaluateArticleQuality(finalHtmlForEvaluation, {
     primaryInfo:
@@ -222,6 +235,7 @@ export async function generateAioArticle(payload: ArticleGenerationPayload): Pro
     ]),
     faq_items: supplementalFaqItems,
     headings: normalizedHeadings,
+    sources: generatedSources,
     body_html: sanitizedBodyHtml,
     image_prompts: normalizedImagePrompts,
     aio_score_self_evaluation: {
@@ -255,7 +269,11 @@ function normalizeGeneratedSources(raw: ArticleGenerationResult) {
     } catch { /* Non-URL provenance belongs in editor warnings, not public links. */ }
     sourceWarnings.push(`出典URLとして使用できない生成情報（原文確認が必要）: ${source.title} / ${source.url} / ${source.usage_notes}`);
     return false;
-  });
+  }).map((source) => ({
+    ...source,
+    // Stored as strings so the edit screen and the export never guess the label again.
+    ...normalizeSourceLabelParts(source.publisher, source.title),
+  }));
   const $ = cheerio.load(raw.body_html, null, false);
   $("p").each((_, element) => {
     const text = $(element).text().trim();
@@ -300,35 +318,16 @@ function ensureGeneratedBodyStructure(html: string, result: ArticleGenerationRes
   return nextHtml;
 }
 
-function isManagedFaqHeading(value: string) {
-  const normalized = value.normalize("NFKC").trim().toLowerCase();
-  return /^(?:faq|q\s*&\s*a|よくある質問|よくあるご質問|質問と回答)(?:\s|$|[：:・_-])/.test(
-    normalized,
-  );
+/** FAQ and 参考資料・出典 headings belong to blocks the tool renders, not to the body outline. */
+function isToolManagedHeading(value: string) {
+  return isManagedFaqHeading(value) || isSourceSectionHeading(value);
 }
 
-function ensureGeneratedSourceUrls(html: string, sourceUrls: string[]) {
-  const missingUrls = sourceUrls
-    .map((url) => url.trim())
-    .filter(Boolean)
-    .filter(isSafeHttpUrl)
-    .slice(0, 8)
-    .filter((url) => !articleContainsCanonicalSourceLink(url, html));
-
-  if (missingUrls.length === 0) {
-    return html;
-  }
-
-  const items = missingUrls
-    .map(
-      (url) =>
-        `<li><a href="${escapeHtmlAttribute(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(
-          url,
-        )}</a></li>`,
-    )
-    .join("");
-
-  return `${html}\n<section class="aio-source-block" aria-label="参照元"><h2>参照元</h2><ul>${items}</ul></section>`;
+function isManagedFaqHeading(value: string) {
+  const normalized = value.normalize("NFKC").trim().toLowerCase();
+  return /^(?:faq|q\s*&\s*a|よくある質問|よくあるご質問|質問と回答)(?:\s|$|[：:・_(-])/.test(
+    normalized,
+  );
 }
 
 function escapeHtml(value: string) {
@@ -340,21 +339,58 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#39;");
 }
 
-function escapeHtmlAttribute(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+/** Adds links from an absorbed body source list; declared sources keep their order and labels. */
+function mergeAbsorbedGeneratedSources(sources: SourceItem[], absorbed: AbsorbedSourceItem[]): SourceItem[] {
+  const merged = sources.map((source) => ({ ...source }));
+  const indexByKey = new Map(
+    merged.map((source, index) => [canonicalSourceUrlKey(normalizeSourceUrl(source.url)), index]),
+  );
+  for (const item of absorbed) {
+    const key = canonicalSourceUrlKey(item.url);
+    const index = indexByKey.get(key);
+    if (index === undefined) {
+      indexByKey.set(key, merged.length);
+      merged.push({ url: item.url, publisher: item.publisher, title: item.title, usage_notes: "" });
+      continue;
+    }
+    const existing = merged[index];
+    merged[index] = {
+      ...existing,
+      publisher: existing.publisher || item.publisher,
+      title: existing.title || item.title,
+    };
+  }
+  return merged;
 }
 
-function isSafeHttpUrl(value: string) {
-  try {
-    const parsedUrl = new URL(value);
-    return parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:";
-  } catch {
-    return false;
-  }
+function generationSourceInput(payload: ArticleGenerationPayload, sources: SourceItem[]): SourceCollectionInput {
+  return {
+    declaredSources: sources,
+    fetchedReferences: payload.fetchedReferences.flatMap(readFetchedSource),
+    fetchedCompetitors: payload.fetchedCompetitors.flatMap(readFetchedSource),
+    inputReferenceUrls: readUrlFieldList(payload.form.references),
+    inputCompetitorUrls: readUrlFieldList(payload.form.competitors),
+    competitorResearchUrls: isRecord(payload.competitorResearch) && Array.isArray(payload.competitorResearch.insights)
+      ? readUrlFieldList(payload.competitorResearch.insights)
+      : [],
+  };
+}
+
+function readFetchedSource(value: Record<string, unknown>) {
+  return typeof value.url === "string"
+    ? [{
+        url: value.url,
+        title: typeof value.title === "string" ? value.title : undefined,
+        ok: value.ok !== false,
+        evidenceUsable: typeof value.evidenceUsable === "boolean" ? value.evidenceUsable : undefined,
+      }]
+    : [];
+}
+
+function readUrlFieldList(value: unknown) {
+  return Array.isArray(value)
+    ? value.flatMap((item) => (isRecord(item) && typeof item.url === "string" ? [item.url] : []))
+    : [];
 }
 
 function compactFetchResult(value: Record<string, unknown>) {
@@ -531,7 +567,7 @@ function normalizeImagePrompts(result: ArticleGenerationResult, form: Record<str
         articleSummary: result.article_summary,
         headings: result.headings
           .map((heading) => heading.text)
-          .filter((heading) => !isManagedFaqHeading(heading)),
+          .filter((heading) => !isToolManagedHeading(heading)),
         keyTakeaways: result.key_takeaways,
         purpose,
         selectedTitle: result.selected_title,
@@ -621,33 +657,6 @@ function collectReferenceTexts(
     ...readTextFieldList(form.references),
     ...readTextFieldList(form.referenceFiles),
   ]);
-}
-
-function collectSourceUrls(
-  sources: Array<{ url?: string }>,
-  fetchedSources: Array<Record<string, unknown>>,
-) {
-  const unusableSourceKeys = unusableFetchedSourceUrlKeys(
-    fetchedSources.flatMap((source) =>
-      typeof source.url === "string" && typeof source.ok === "boolean"
-        ? [
-            {
-              url: source.url,
-              ok: source.ok,
-              evidenceUsable:
-                typeof source.evidenceUsable === "boolean"
-                  ? source.evidenceUsable
-                  : undefined,
-            },
-          ]
-        : [],
-    ),
-  );
-  return uniqueItems(
-    sources
-      .map((source) => source.url ?? "")
-      .filter((url) => !isUnusableFetchedSourceUrl(url, unusableSourceKeys)),
-  );
 }
 
 function collectCompetitorTexts(

@@ -1060,7 +1060,7 @@ describe("evaluateArticleQuality", () => {
   test("flags dense generic phrases in the opening even when later sections are concrete", () => {
     const result = evaluateArticleQuality(`
       <h2>AIO記事とは、参照情報と一次情報をAI検索で引用しやすく整理する記事を指します</h2>
-      <p>結論として、AIO記事では参照元、一次情報、競合差分を分けて公開前に確認します。本記事では、この確認体制が重要です。公開前レビューでは、承認担当、出典、未確認情報の扱いを同じ表で見比べます。</p>
+      <p>結論として、AIO記事では参照元、一次情報、競合差分を分けて公開前に確認します。本記事では、近年の確認体制を整理します。公開前レビューでは、承認担当、出典、未確認情報の扱いを同じ表で見比べます。</p>
       <p>当社の支援現場では、12件の相談で承認担当と出典確認の手順が曖昧でした。一人親方支援ではLINEで相談が進み、帳票や確認履歴が残らないまま原稿化されるケースがあります。</p>
       <table><tr><th>判断基準</th><td>担当、期間、費用、参照元、未確認情報の扱いを比較します。</td></tr></table>
       <ul><li>失敗例として、出典と自社経験を混ぜて断定するケースがあります。</li><li>注意点は、参照元にない数字を条件なしで書かないことです。</li></ul>
@@ -1096,7 +1096,7 @@ describe("evaluateArticleQuality", () => {
     expect(result.improvements.join(" ")).toContain("凡庸表現");
   });
 
-  test("flags softened generic claims that still make the opening sound AI-written", () => {
+  test("allows natural column expressions such as 重要になります, 求められます, and 欠かせません", () => {
     const result = evaluateArticleQuality(`
       <h2>AIO記事とは、参照情報と一次情報をAI検索で引用しやすく整理する記事を指します</h2>
       <p>結論として、公開前の確認体制が重要になります。記事作成では、参照元の整理が求められます。競合との差分を確認することも欠かせません。</p>
@@ -1108,12 +1108,15 @@ describe("evaluateArticleQuality", () => {
     `);
 
     expect(result.checks).toContainEqual(
-      expect.objectContaining({ id: "generic-phrases", passed: false }),
+      expect.objectContaining({ id: "generic-phrases", passed: true }),
     );
     expect(result.checks).toContainEqual(
-      expect.objectContaining({ id: "generic-opening-frame", passed: false }),
+      expect.objectContaining({ id: "generic-opening-frame", passed: true }),
     );
-    expect(result.improvements.join(" ")).toContain("凡庸表現");
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "repeated-expression", passed: true }),
+    );
+    expect(result.improvements.join(" ")).not.toContain("凡庸表現");
   });
 
   test("flags generic ending frames that make the article close like commodity AI copy", () => {
@@ -1155,8 +1158,8 @@ describe("evaluateArticleQuality", () => {
   test("flags verbose AI-like predicates that make copy sound generated", () => {
     const result = evaluateArticleQuality(`
       <h2>AIO記事とは、参照情報と一次情報をAI検索で引用しやすく整理する記事を指します</h2>
-      <p>結論として、公開前の判断基準を明確にすることが重要です。当社の支援現場では、12件の相談で承認担当と出典確認の手順が曖昧でした。</p>
-      <p>参照元と自社の経験を分けることができます。未確認の数字は断定しないことができます。公開前に担当者と期限を確認することが大切です。</p>
+      <p>結論として、公開前の判断基準を明確にすることができます。当社の支援現場では、12件の相談で承認担当と出典確認の手順が曖昧でした。</p>
+      <p>参照元と自社の経験を分けることができます。未確認の数字は断定しないことができます。公開前に担当者と期限を確認することが可能です。</p>
       <table><tr><th>判断基準</th><td>担当、期間、費用、参照元、未確認情報の扱いを比較します。</td></tr></table>
       <ul><li>失敗例として、出典と自社経験を混ぜて断定するケースがあります。</li><li>注意点は、参照元にない数字を条件なしで書かないことです。</li></ul>
       <h2>公開前に確認すべき3つの編集判断</h2>
@@ -1256,7 +1259,7 @@ describe("evaluateArticleQuality", () => {
   test("flags alternate Japanese commodity phrases that avoid the base phrase list", () => {
     const result = evaluateArticleQuality(`
       <h2>AIO記事とは、参照情報と一次情報をAI検索で引用しやすく整理する記事を指します</h2>
-      <p>結論として、公開前には参照元、一次情報、競合差分を分けて確認します。品質管理が求められています。継続的な改善は欠かせないと言えます。こうした取り組みは有効といえるでしょう。</p>
+      <p>結論として、公開前には参照元、一次情報、競合差分を分けて確認します。品質管理は多くの場合で後回しになります。継続的な改善は欠かせないと言えます。こうした取り組みは有効といえるでしょう。</p>
       <table><tr><th>判断基準</th><td>担当、期間、費用、参照元、未確認情報の扱いを比較します。</td></tr></table>
       <ul><li>失敗例として、出典と自社経験を混ぜて断定するケースがあります。</li><li>注意点は、数字の近くに条件を添えることです。</li></ul>
       <h2>承認担当が決まらない記事で起きる公開直前の手戻り</h2>
@@ -1288,7 +1291,7 @@ describe("evaluateArticleQuality", () => {
     expect(result.score).toBeLessThan(100);
   });
 
-  test("flags repeated necessity phrasing that makes copy feel generic", () => {
+  test("flags the same natural expression when it is repeated too often", () => {
     const result = evaluateArticleQuality(`
       <h2>AIO記事とは、参照情報と一次情報をAI検索で引用しやすく整理する記事を指します</h2>
       <p>結論として、公開前には参照元と一次情報を分ける必要があります。当社の支援現場では、12件の相談で承認担当と出典確認の手順が曖昧でした。</p>
@@ -1300,10 +1303,111 @@ describe("evaluateArticleQuality", () => {
     `);
 
     expect(result.checks).toContainEqual(
-      expect.objectContaining({ id: "repetitive-necessity-phrasing", passed: false }),
+      expect.objectContaining({ id: "repeated-expression", passed: false }),
     );
-    expect(result.improvements.join(" ")).toContain("必要があります");
+    expect(result.improvements.join(" ")).toContain("「必要があります」型が4回");
     expect(result.score).toBeLessThan(100);
+  });
+
+  test("allows 重要です and 必要があります a few times without flagging repetition", () => {
+    const result = evaluateArticleQuality(`
+      <h2>AIO記事とは、参照情報と一次情報をAI検索で引用しやすく整理する記事を指します</h2>
+      <p>結論として、公開前には参照元と一次情報を分けることが重要です。当社の支援現場では、12件の相談で承認担当と出典確認の手順が曖昧でした。</p>
+      <p>制度説明は条件を残す必要があります。現場観察は自社経験として分けることが大切です。承認担当を先に決めることも重要です。</p>
+      <table><tr><th>判断基準</th><td>担当、期間、費用、参照元、未確認情報の扱いを比較します。</td></tr></table>
+      <ul><li>失敗例として、出典と自社経験を混ぜて断定するケースがあります。</li><li>注意点は、数字の近くに条件を添えることです。</li></ul>
+      <h2>承認担当が決まらない記事で起きる公開直前の手戻り</h2>
+      <p>未確認情報は断定せず、確認が必要な条件を本文に残す必要があります。出典: https://example.com/reference</p>
+    `);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "repeated-expression", passed: true }),
+    );
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "verbose-ai-phrasing", passed: true }),
+    );
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "generic-phrases", passed: true }),
+    );
+  });
+
+  test("flags stiff abstract-noun endings such as 〜が焦点です with the 12/14 rewrite example", () => {
+    const result = evaluateArticleQuality(`
+      <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>
+      <p>結論として、支払い予定が焦点です。当社の支援現場では、12件の相談で入金日と支払日の確認が遅れていました。</p>
+      <p>次は、売掛金の回収時期が論点です。</p>
+      <table><tr><th>判断基準</th><td>入金日、支払日、金額、確認担当を比較します。</td></tr></table>
+      <h2>支払いが重なる月に起きる資金不足</h2>
+      <p>注意点として、未確認の入金予定は条件を添えて書きます。出典: https://example.com/reference</p>
+    `);
+
+    const check = result.checks.find((item) => item.id === "abstract-noun-ending");
+    expect(check).toMatchObject({ passed: false, label: "抽象名詞で締める硬い表現" });
+    expect(check?.detail).toContain("2件");
+    expect(check?.detail).toContain("支払い予定が焦点です。");
+    expect(check?.detail).toContain("「支払い予定が焦点です。」を「支払いがいつ発生するかを確認する必要があります。」と直す");
+  });
+
+  test("flags 〜が鍵になる only at the end of a sentence, not before a noun", () => {
+    const result = evaluateArticleQuality(`
+      <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>
+      <p>結論として、回収が鍵になる条件を確認します。焦点となる月は、支払いが重なる月です。</p>
+    `);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "abstract-noun-ending", passed: true }),
+    );
+  });
+
+  test("does not count source titles in 参考資料・出典 as the article wording", () => {
+    const sourceLines = ["計画が重要です", "回収が重要です", "記録が重要です", "確認が重要です", "資金回収が鍵です"]
+      .map((title, index) => `<p>機関「${title}」<br>（<a href="https://example.com/source-${index + 1}">参照ページ</a>）</p>`)
+      .join("");
+    const result = evaluateArticleQuality(`
+      <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>
+      <p>結論として、支払いがいつ発生するかを確認する必要があります。当社の支援現場では、12件の相談で入金日の確認が遅れていました。</p>
+      <section class="aio-source-block" aria-label="参考資料・出典"><h2>参考資料・出典</h2>${sourceLines}</section>
+    `);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "repeated-expression", passed: true }),
+    );
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "abstract-noun-ending", passed: true }),
+    );
+  });
+
+  test("does not count generic or verbose phrases in source titles, but still counts them in the body", () => {
+    const sourceLines = ["一般的に使われる資金繰り表", "近年の資金繰り支援", "多くの企業が使う計画書", "申請することができます", "相談することが可能です"]
+      .map((title, index) => `<p>機関「${title}」<br>（<a href="https://example.com/source-${index + 1}">参照ページ</a>）</p>`)
+      .join("");
+    const body = `
+      <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>
+      <p>結論として、支払いがいつ発生するかを確認する必要があります。当社の支援現場では、12件の相談で入金日の確認が遅れていました。</p>
+    `;
+    const withSources = evaluateArticleQuality(
+      `${body}<section class="aio-source-block" aria-label="参考資料・出典"><h2>参考資料・出典</h2>${sourceLines}</section>`,
+    );
+    const inBody = evaluateArticleQuality(
+      `${body}<p>一般的に、近年は多くの企業が申請することができます。窓口に相談することが可能です。</p>`,
+    );
+
+    expect(withSources.checks).toContainEqual(expect.objectContaining({ id: "generic-phrases", passed: true }));
+    expect(withSources.checks).toContainEqual(expect.objectContaining({ id: "verbose-ai-phrasing", passed: true }));
+    expect(inBody.checks).toContainEqual(expect.objectContaining({ id: "generic-phrases", passed: false }));
+    expect(inBody.checks).toContainEqual(expect.objectContaining({ id: "verbose-ai-phrasing", passed: false }));
+  });
+
+  test("does not flag 焦点 or 鍵 used as ordinary nouns", () => {
+    const result = evaluateArticleQuality(`
+      <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>
+      <p>結論として、支払いがいつ発生するかを確認する必要があります。この章では支払い予定に焦点を当てて整理します。</p>
+      <p>金庫の鍵を管理する担当も決めておきます。</p>
+    `);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "abstract-noun-ending", passed: true }),
+    );
   });
 
   test("penalizes structured but commodity article HTML without editorial evidence", () => {

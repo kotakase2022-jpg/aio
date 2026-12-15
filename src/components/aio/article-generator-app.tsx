@@ -42,7 +42,19 @@ import {
   type ArticleQualityEvaluation,
 } from "@/lib/article-quality";
 import { formatJaDateTime } from "@/lib/date";
-import { buildDraftArticleHtml } from "@/lib/draft-html";
+import {
+  findSourceNameMentions,
+  formatSourceLabel,
+  SOURCE_LINK_LABEL,
+  SOURCE_SECTION_HEADING,
+  updateDeclaredSourceLabel,
+} from "@/lib/article-sources";
+import {
+  buildDraftArticleHtml,
+  collectDraftSourceList,
+  FAQ_SECTION_HEADING,
+  type DraftSourceListItem,
+} from "@/lib/draft-html";
 import { evaluateFaqQuality } from "@/lib/faq-quality";
 import {
   formatGenerationRequirementMessage,
@@ -61,10 +73,6 @@ import {
 } from "@/lib/primary-information";
 import { qualityCheckEditGuidance } from "@/lib/quality-edit-guidance";
 import { qualityRegenerationAction } from "@/lib/quality-regeneration-action";
-import {
-  isUnusableFetchedSourceUrl,
-  unusableFetchedSourceUrlKeys,
-} from "@/lib/source-url";
 import { evaluateTitleQuality } from "@/lib/title-quality";
 import {
   ARTICLE_ATTACHMENT_ACCEPT,
@@ -3471,6 +3479,7 @@ function ArticlePreview({
   );
   const canRegenerateImages =
     generatedImageSlots.size > 0 || missingGeneratedImagePrompts.length > 0;
+  const sourceList = useMemo(() => collectDraftSourceList(draft), [draft]);
   const bodyQualityEvaluation = useMemo(
     () =>
       evaluateArticleQuality(renderArticleHtml(draft), {
@@ -3480,7 +3489,7 @@ function ArticlePreview({
         primaryInfo: draft.inputPayload.primaryInfo,
         closingText: draft.inputPayload.closingText,
         referenceTexts: collectDraftReferenceTexts(draft),
-        sourceUrls: collectDraftSourceUrls(draft),
+        sourceUrls: sourceList.map((source) => source.url),
         competitorTexts: collectDraftCompetitorTexts(draft),
         targetWordCount: draft.inputPayload.wordCount,
         audienceType: draft.inputPayload.audienceType,
@@ -3491,7 +3500,7 @@ function ArticlePreview({
         supplementalFaqMode: draft.inputPayload.supplementalFaqMode ?? (draft.aiResult.content_policy_version === 2 ? "auto" : undefined),
         additionalPublicationTexts: [draft.editedTitle, draft.editedMetaDescription],
       }),
-    [draft],
+    [draft, sourceList],
   );
   const titleQualityEvaluation = useMemo(
     () =>
@@ -3672,6 +3681,9 @@ function ArticlePreview({
               HTML出力
             </Button>
           </div>
+          <p data-testid="copy-body-html-scope-note" className="mt-2 text-xs leading-5 text-slate-500">
+            「本文HTML」と「HTML出力」は、{FAQ_SECTION_HEADING}と{SOURCE_SECTION_HEADING}を本文の後ろに含む記事全体です。
+          </p>
           {copyStatus ? (
             <div
               data-testid="copy-export-status"
@@ -3824,19 +3836,27 @@ function ArticlePreview({
             </details>
           ) : null}
         </InfoPanel>
-        <InfoPanel title="出典URL">
-          <div className="space-y-2 text-sm">
-            {draft.aiResult.sources.map((source) => (
-              <a
-                key={`${source.url}-${source.title}`}
-                href={source.url}
-                target="_blank"
-                rel="noreferrer"
-                className="block break-all text-sky-700 underline"
-              >
-                {source.title || source.url}
-              </a>
-            ))}
+        <InfoPanel title={SOURCE_SECTION_HEADING}>
+          <div data-testid="preview-source-list" className="space-y-2 text-sm">
+            {sourceList.length === 0 ? (
+              <p className="text-xs text-slate-500">記事末尾に載せる出典はありません。</p>
+            ) : (
+              sourceList.map((source) => (
+                <div key={source.url}>
+                  <a
+                    href={source.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block break-all text-sky-700 underline"
+                  >
+                    {formatSourceLabel(source)}
+                  </a>
+                  {source.linkedInBody ? (
+                    <p className="text-xs text-slate-500">本文内にリンクがあるため、末尾の一覧には載りません。</p>
+                  ) : null}
+                </div>
+              ))
+            )}
           </div>
         </InfoPanel>
         <InfoPanel
@@ -4116,6 +4136,57 @@ function ArticleEditor({
   removeFaq: (index: number) => void;
   regenerateImage: (image: ArticleImage) => void;
 }) {
+  const sourceList = useMemo(() => collectDraftSourceList(draft), [draft]);
+  const sourceNameMentions = useMemo(
+    () =>
+      findSourceNameMentions(
+        draft.editedBodyHtml,
+        sourceList,
+        draft.faqItems.flatMap((item) => [item.question, item.answer]),
+      ),
+    [draft.editedBodyHtml, draft.faqItems, sourceList],
+  );
+  const [copyStatus, setCopyStatus] = useState<{
+    message: string;
+    tone: "success" | "error";
+  } | null>(null);
+  const copyStatusTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyStatusTimerRef.current) {
+        window.clearTimeout(copyStatusTimerRef.current);
+      }
+    };
+  }, []);
+
+  function showCopyStatus(message: string, tone: "success" | "error" = "success") {
+    setCopyStatus({ message, tone });
+    if (copyStatusTimerRef.current) {
+      window.clearTimeout(copyStatusTimerRef.current);
+    }
+    copyStatusTimerRef.current = window.setTimeout(() => {
+      setCopyStatus(null);
+    }, 2600);
+  }
+
+  async function handleCopyFullArticle() {
+    const label = "記事全体のHTML";
+    try {
+      await copyTextToClipboard(renderArticleHtml(draft));
+      showCopyStatus(`${label}をコピーしました。`);
+    } catch {
+      showCopyStatus(`${label}をコピーできませんでした。${copyManualRecoveryText(label)}`, "error");
+    }
+  }
+
+  function updateSourceLabel(source: DraftSourceListItem, label: { publisher?: string; title?: string }) {
+    updateDraft("aiResult", {
+      ...draft.aiResult,
+      sources: updateDeclaredSourceLabel(draft.aiResult.sources, sourceList, source, label),
+    });
+  }
+
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-4">
@@ -4155,14 +4226,74 @@ function ArticleEditor({
           onChange={(event) => updateDraft("editedMetaDescription", event.target.value)}
         />
       </Field>
-      <Field label="本文HTML">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label htmlFor="draft-body-html" className="text-sm font-medium text-slate-700">
+            本文HTML
+          </label>
+          <Button
+            data-testid="copy-full-article-html-button"
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={handleCopyFullArticle}
+          >
+            <ClipboardCopy />
+            記事全体のHTMLをコピー（FAQ・参考資料を含む）
+          </Button>
+        </div>
+        <p id="draft-body-html-note" data-testid="draft-body-html-note" className="text-xs leading-5 text-slate-500">
+          この欄は本文だけです。{FAQ_SECTION_HEADING}と{SOURCE_SECTION_HEADING}は、コピー・HTML出力・WordPress投稿のときに本文の後ろへ自動で付きます。この欄には貼り付けないでください。
+        </p>
+        {copyStatus ? (
+          <div
+            data-testid="editor-copy-status"
+            data-status={copyStatus.tone}
+            className={cn(
+              "flex items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium",
+              copyStatus.tone === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-rose-200 bg-rose-50 text-rose-700",
+            )}
+            aria-live="polite"
+          >
+            {copyStatus.tone === "success" ? (
+              <Check className="size-4" />
+            ) : (
+              <AlertCircle className="size-4" />
+            )}
+            {copyStatus.message}
+          </div>
+        ) : null}
+        {sourceNameMentions.length > 0 ? (
+          <div
+            data-testid="draft-source-name-notice"
+            className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900"
+          >
+            <div className="font-semibold">
+              本文・FAQに参考資料の機関名・資料名があります（{sourceNameMentions.length}件）
+            </div>
+            <p className="mt-0.5">
+              参考資料・出典は記事末尾にまとめて載ります。制度名・申請先・相談窓口など説明に必要な名称でなければ、本文では読者向けの説明に言い換えてください。
+            </p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              {sourceNameMentions.map((mention) => (
+                <li key={mention.name}>
+                  <span className="font-semibold">{mention.name}</span>: {mention.snippet}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <Textarea
+          id="draft-body-html"
+          aria-describedby="draft-body-html-note"
           data-testid="draft-body-html-textarea"
           value={draft.editedBodyHtml}
           onChange={(event) => updateDraft("editedBodyHtml", event.target.value)}
           className="min-h-[520px] font-mono text-xs"
         />
-      </Field>
+      </div>
       <div className="grid grid-cols-2 gap-4">
         <Field label="タグ">
           <Input
@@ -4220,6 +4351,73 @@ function ArticleEditor({
             </Button>
           </div>
         ))}
+        {draft.inputPayload.supplementalFaqMode !== "none" ? (
+          <p className="text-xs leading-5 text-slate-500">
+            記事では本文の後ろに「{FAQ_SECTION_HEADING}」として、質問は見出し（h3）、回答は段落で載ります。
+          </p>
+        ) : null}
+      </div>
+      <div data-testid="draft-sources-section" tabIndex={-1} className="space-y-3">
+        <div>
+          <div className="text-sm font-medium text-slate-700">{SOURCE_SECTION_HEADING}</div>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            記事の最後に「機関名「資料名」」と（{SOURCE_LINK_LABEL}）のリンクで載ります。競合情報として登録した記事は載りません。
+          </p>
+        </div>
+        {sourceList.length === 0 ? (
+          <p data-testid="draft-sources-empty" className="text-xs text-slate-500">
+            記事末尾に載せる出典はありません。
+          </p>
+        ) : (
+          sourceList.map((source, index) => {
+            const label = editableSourceLabel(draft, source);
+            return (
+              <div
+                key={source.url}
+                data-testid={`draft-source-${index}`}
+                className="space-y-2 rounded-md border border-slate-200 p-3"
+              >
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="機関名">
+                    <Input
+                      data-testid={`draft-source-publisher-${index}`}
+                      aria-label={`出典${index + 1}の機関名`}
+                      placeholder="例: 中小企業庁"
+                      value={label.publisher}
+                      onChange={(event) => updateSourceLabel(source, { publisher: event.target.value })}
+                    />
+                  </Field>
+                  <Field label="資料名">
+                    <Input
+                      data-testid={`draft-source-title-${index}`}
+                      aria-label={`出典${index + 1}の資料名`}
+                      placeholder="例: 経営改善計画策定支援"
+                      value={label.title}
+                      onChange={(event) => updateSourceLabel(source, { title: event.target.value })}
+                    />
+                  </Field>
+                </div>
+                <div className="text-xs text-slate-600">
+                  記事での表示: <span data-testid={`draft-source-preview-${index}`}>{formatSourceLabel(source)}</span>（{SOURCE_LINK_LABEL}）
+                </div>
+                <a
+                  href={source.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block break-all text-xs text-sky-700 underline"
+                >
+                  {source.url}
+                </a>
+                {source.usageNotes ? (
+                  <p className="text-xs text-slate-500">用途メモ（記事には載りません）: {source.usageNotes}</p>
+                ) : null}
+                {source.linkedInBody ? (
+                  <p className="text-xs text-amber-700">本文内にこのURLのリンクがあるため、末尾の一覧には載りません。</p>
+                ) : null}
+              </div>
+            );
+          })
+        )}
       </div>
       <div data-testid="draft-images-section" tabIndex={-1} className="grid grid-cols-3 gap-4">
         {draft.images.map((image) => (
@@ -4419,36 +4617,17 @@ function collectDraftReferenceTexts(draft: ArticleDraft) {
   ).filter((text) => text.trim());
 }
 
-function collectDraftSourceUrls(draft: ArticleDraft) {
-  const fetchedSources = [...draft.fetchedReferences, ...draft.fetchedCompetitors];
-  const unusableSourceKeys = unusableFetchedSourceUrlKeys(fetchedSources);
-  const declaredSourceUrls = draft.aiResult.sources.map((item) => item.url).filter((url) => url.trim());
-  if (declaredSourceUrls.length > 0) {
-    return Array.from(
-      new Set(
-        declaredSourceUrls.filter(
-          (url) => !isUnusableFetchedSourceUrl(url, unusableSourceKeys),
-        ),
-      ),
-    );
+/** Publisher and title as the editor should see them in the 参考資料・出典 inputs. */
+function editableSourceLabel(draft: ArticleDraft, source: DraftSourceListItem) {
+  const declared =
+    source.origin === "declared" && source.declaredIndex !== null
+      ? draft.aiResult.sources[source.declaredIndex]
+      : undefined;
+  // Show what the editor typed, spaces included; guessed labels are shown as guessed.
+  if (declared && typeof declared.publisher === "string") {
+    return { publisher: declared.publisher, title: declared.title };
   }
-
-  return Array.from(
-    new Set([
-      ...fetchedSources
-        .filter((item) => item.ok && item.evidenceUsable !== false)
-        .map((item) => item.url),
-      ...draft.inputPayload.references
-        .map((item) => item.url ?? "")
-        .filter((url) => !isUnusableFetchedSourceUrl(url, unusableSourceKeys)),
-      ...draft.inputPayload.competitors
-        .map((item) => item.url ?? "")
-        .filter((url) => !isUnusableFetchedSourceUrl(url, unusableSourceKeys)),
-      ...(draft.competitorResearch?.insights ?? [])
-        .map((item) => item.url)
-        .filter((url) => !isUnusableFetchedSourceUrl(url, unusableSourceKeys)),
-    ]),
-  ).filter((url) => url.trim() && !isUnusableFetchedSourceUrl(url, unusableSourceKeys));
+  return { publisher: source.publisher, title: source.title };
 }
 
 function collectDraftCompetitorTexts(draft: ArticleDraft) {
@@ -4490,7 +4669,7 @@ function buildQualityRegenerationInstruction(evaluation: ArticleQualityEvaluatio
     "編集品質チェックの結果を踏まえて、記事全体を再作成してください。",
     "一般論やAIっぽい定型表現を減らし、一次情報・参照情報・競合情報にもとづく具体例、判断基準、注意点、失敗パターン、差別化ポイントを増やしてください。",
     "見出しは機械的なキーワード列ではなく、人間の編集者が企画したような読み進めたくなる表現にしてください。",
-    "根拠が弱い内容は断定せず、参照元や未確認情報の扱いが読者に分かるようにしてください。",
+    "根拠が弱い内容は断定せず、確認が必要な点や条件が読者に分かるようにしてください。参照元の機関名や資料名は本文に書かず、記事末尾の参考資料・出典に任せてください。",
     improvements.length > 0
       ? `改善が必要な項目:\n${improvements.join("\n")}`
       : "現在の品質は高めですが、さらに現場感、具体性、独自の視点を強めてください。",
@@ -4567,6 +4746,10 @@ function draftEditorTargetTestId(checkId: string) {
     return "draft-faq-question-0";
   }
 
+  if (checkId === "source-url-presence") {
+    return "draft-sources-section";
+  }
+
   return "draft-body-html-textarea";
 }
 
@@ -4615,6 +4798,10 @@ function copyManualRecoveryText(label: string) {
 
   if (label === "本文HTML") {
     return "本文HTML欄から手動でコピーしてください。";
+  }
+
+  if (label === "記事全体のHTML") {
+    return "プレビュータブの「HTML出力」でファイルに書き出してください。";
   }
 
   if (label === "入稿セット") {

@@ -3,6 +3,7 @@
 ## 0. Current Loop Phase
 - Current owner: Claude Code
 - Next owner: User / Codex. Remaining:
+  - 2026-12-14 request (section 3f): Aizawa accepted the changes on 2026-12-15. Release the Phase 1 branch `claude/aizawa-dec14-paste-and-writing-rules`: PR, CodeRabbit, merge, then the production release. The owner asked on 12/15 for the release without a further approval.
   - Send Aizawa the evening reply. It is drafted outside this repository and has not been sent.
   - After the site side lifts its server's overseas REST restriction and exposes コラム to the REST API, retest 「投稿先」 and a draft post to コラム (section 3e).
   - Clean up own test records, with approval.
@@ -13,7 +14,10 @@
 - 2026-11-24: Aizawa reported that the guide's 「投稿先」 (コラム) was missing in the tool. PR #58 adds the post-type choice, released 13:48 JST. PR #59 shows WordPress post failures under the post button (section 3d). PR #59 was squash-merged as `3d73e43` after the CodeRabbit re-review and released at 15:57 JST (`dpl_AkQuX4NMABeYSZSy24dFfoAb3BSp`, section 2).
 - 2026-11-24 evening: Aizawa retested at 16:41–16:42 JST. Every REST call to the site got 403 from the site's server. The cause is inferred to be on the site side, in its server's overseas restriction of the REST API (section 3e). The site's settings were not seen, so this is not verified.
 - 2026-11-24 20:12 JST: PR #61 released (`dpl_BgQns9d74GwbtDGfyRzF14eYeomX`, section 2). A 401 or 403 from WordPress now shows its usual cause and fix on the screen.
-- Last updated: 2026-11-24 20:15 JST (Claude Code, local Windows session)
+- 2026-12-14: Aizawa asked for fewer edits after generation: they copy the HTML into WordPress by hand and do not use the integration. Phase 1 (tables, 参考資料・出典, FAQ order and the writing rules) is implemented on the branch `claude/aizawa-dec14-paste-and-writing-rules` from `5a57432` (section 3f). It is PR kotakase2022-jpg/aio#63 (section 7).
+- 2026-12-15: on the owner's instruction, the answers to the 12/14 request were posted as comments on Aizawa's request document, one per item and one with the questions for them (section 3f). The document lets us comment only.
+- 2026-12-15: Aizawa answered, relayed by the owner in chat: the changes are fine, proceed as they are. So competitor articles stay out of 参考資料・出典, and each source keeps 参照ページ (they did not ask for the URL). On the Japanese quality, they will first check how much it improved after the release. If needed, they will consider a model change under the same conditions, or an AI pass after generation that fixes only unnatural expressions. The owner then asked for the release without a further approval.
+- Last updated: 2026-12-15 (Claude Code, local Windows session, worktree `.claude/worktrees/aizawa-dec14-paste-format`)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -174,6 +178,44 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     - after a 403, press 「再読み込み」 once the cause is fixed;
     - after a 401, nothing more is needed, because 保存 reloads the list.
 
+## 3f. Aizawa 12/14: paste format and writing rules (Phase 1, branch `claude/aizawa-dec14-paste-and-writing-rules`)
+- Request: Aizawa copies the article HTML from the tool into WordPress and wants fewer corrections afterwards. The request document is the customer's own and is not copied here. On 2026-12-15 the answers were posted as comments on that document: one per item and one with the questions for Aizawa. They say Phase 1 is done and not yet released, and they promise no date, cost or Phase 2. The longer reply draft outside this repository was not sent.
+- Tables (1-①): the export adds inline styles after sanitizing, so they survive a copy into the classic editor or a Custom HTML block. `src/lib/article-table-style.ts`:
+  - navy header row with white text, borders, padding and alternating row backgrounds;
+  - a `div.aio-table-scroll` wrapper with `overflow:auto`, and `min-width` of 140 px per column from 3 columns, so a wide table scrolls on phones;
+  - only CSS properties in WordPress `safe_style_css` (KSES keeps them for users without `unfiltered_html`);
+  - idempotent: an export pasted back into the body gets the same styles again, and old styles are replaced.
+  - The body field still stores no styles: save-draft and approve-draft sanitize the body, which drops every style attribute. The styles exist only in the export.
+- 参考資料・出典 (1-②): `src/lib/article-sources.ts`.
+  - The block is `<section class="aio-source-block" aria-label="参考資料・出典"><h2>参考資料・出典</h2>`, then one `<p>` per source: `機関名「資料名」<br />（<a …>参照ページ</a>）`. Usage notes are no longer printed; they stay in the editor as a hint.
+  - `SourceItem` gains an optional `publisher`. The OpenAI schema requires `publisher` (strict schema), and the prompt asks for 機関名 in publisher and 資料名 in title. Drafts saved before 12/14 have no publisher: their title is split heuristically for display (「」 brackets, then pipes), never stored back until the editor changes it.
+  - The edit tab has 機関名 and 資料名 inputs per listed source, with the line as the article shows it. Edits are saved in `aiResult.sources` (passthrough in `article-draft-schema`, no migration). Editing a fallback or body source turns the whole listed set into declarations, so the list does not change.
+  - Competitor articles (input competitors, fetched competitors and competitor research) are left out of 参考資料・出典 unless the same URL is also a registered reference. The legacy fallback uses references only. Aizawa agreed to this on 12/15.
+  - Fetched pages that failed, or that are unusable as evidence, are left out too, also when a body source list links them (CodeRabbit on PR #63).
+  - Every declared source is listed, also beyond 8: a list absorbed from the body and a label the editor changed are stored as declarations. Only the guessed fallback from the registered references is capped at 8 (CodeRabbit on PR #63).
+  - A source list that the model or an editor writes in the body (a heading such as 参考資料 or 出典, then links only) moves to the end block at export and during generation. A section that holds more than links stays in the body, and adds no sources (CodeRabbit on PR #63).
+    - Before the entries, only a stock line that introduces the list moves with it (出典は以下のとおりです。, 本記事の作成にあたり、以下の資料を参考にしました。). Any other line, even a short one about the sources (参考資料は申請時に提出しないでください。, 出典の情報は2026年4月時点のものです。), keeps the section in the body.
+    - Only paragraphs and list items that read as source entries move.
+      - Before a link that carries its own label: only separators, a note on the previous link, a bullet, a short lead-in ending with a colon (出典：, 中小企業庁：), or a name before a quoted title.
+      - Before 参照ページ, こちら or a URL, the text is the label. A bracket, a colon, a space or a closing quote must set it off from the link, and only a clear label form is read as the label (機関名「資料名」, 「資料名」, 資料名｜機関名, 機関名：資料名). Other text there may be a condition (対象は2026年度分のみ（参照ページ）), a note on an earlier link or a sentence, so the entry stays in the body. A source list without such labels (中小企業庁 経営改善計画策定支援（参照ページ）) therefore stays in the body too, next to the end block.
+      - A line without a link counts only as the label line of a 参照ページ link on the next line (the tool's own two-line format).
+      - Lines are split at `<br>` and at paragraphs and other blocks inside an entry, both when an entry is judged and when its labels are read. A line break in the HTML source is a space.
+      - After a link: nothing, closing brackets, or a short note without a sentence end (。), set off by a bracket or a colon. Such a note (2024年3月時点) is not carried into the 参考資料・出典 block.
+      - A publisher written before a linked title stays with it (中小企業庁：資料名, 中小企業庁「資料名」 → publisher 中小企業庁). A lead-in such as 出典： is not a publisher (Codex on PR #63).
+      - The separator between two sources on one line (、 ／ ｜) and a list number written in the text (1. or 2) before the label) are not part of a label. A number that starts a title (2024年版, 3.11) stays.
+    - These stay in the body: a link inside a sentence (ご相談は…お問い合わせ…から受け付けています。), a sentence after a link (資料Aは2026年度分だけが対象です。), text between two links that goes on with the sentence (資料Aは2026年度分のみ対象、資料B), text that may be a condition on the first link (資料A、対象は2026年度分のみ（こちら）), text that runs into a link (詳しくはこちら), a line that no link takes as its label, a line of prose, and a note that carries a link. Before the fixes in PR #63 such text left the body (Codex and CodeRabbit).
+  - The dedupe rule is kept: a source already linked in the body is not repeated in the block. The editor shows that case.
+  - The link text stays 参照ページ: the comment offered the URL itself instead, and Aizawa did not ask for it (12/15).
+- FAQ (1-③): the heading is 「よくある質問（FAQ）」; questions h3, answers p. The order of the export is body → FAQ → author → 参考資料・出典. The edit tab has 「記事全体のHTMLをコピー（FAQ・参考資料を含む）」, and the 本文HTML field says that it holds the body only. The preview's 「本文HTML」 copy and 「HTML出力」 were already the whole article; the panel now says so.
+- Writing rules (2-①, 2-②), `src/lib/server/article-generation.ts` and `src/lib/article-quality.ts`:
+  - The prompt forbids naming reference or competitor organizations and documents in the body, headings, FAQ, summary and takeaways, except names the reader needs (制度名, 申請先, 相談窓口). It forbids source sections and citation links in body_html.
+  - The edit tab lists names of listed sources (publisher of 2+ characters, title of 4+) that appear in the body or FAQ, with a snippet. It is a hint, not a quality check.
+  - Natural expressions (重要です, 必要があります, 求められます, 欠かせません, 〜することが重要です) are no longer generic or verbose. New check `repeated-expression` (replaces `repetitive-necessity-phrasing`): a family of expressions is flagged above max(3, characters / 1000) uses. New check `abstract-noun-ending`: 〜が焦点です, 〜が論点です, 〜が鍵です and similar, with Aizawa's before/after example. It matches only at the end of a sentence, so 回収が鍵になる条件 is not flagged. Both checks, and the `generic-phrases` and `verbose-ai-phrasing` counts, skip the 参考資料・出典 block, whose titles the body edit cannot change (CodeRabbit on PR #63). The source checks still read the whole article.
+  - Readability rules in the prompt: one point per sentence, clear subject and predicate, no long noun chains or unclear demonstratives, plain explanations of terms at first use.
+  - Generation keeps FAQ and 参考資料 headings out of `headings`, which feed only the image prompts.
+- Not in Phase 1: the expressions that Aizawa's team registers themselves (Phase 2 in the unsent reply draft; the posted answers do not promise it), and removing a source from the list in the editor.
+- Item 3 (model and proofreading): no change. Aizawa will check the released Phase 1 first, then decide whether to compare models under the same conditions or add an AI proofreading pass after generation. The comment said the pass adds cost and time per article (about tens of yen).
+
 ## 4. Files Changed
 - `src/lib/server/generation-jobs.ts`, `src/lib/server/article-generation-job-runner.ts`, `src/lib/server/drafts.ts`, `src/types/aio.ts`
 - `src/app/api/generation-logs/route.ts`, `src/app/api/generation-jobs/[id]/route.ts`, `src/app/api/save-draft/route.ts`, `src/app/api/approve-draft/route.ts`
@@ -182,6 +224,10 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - `scripts/production-smoke.mjs`: adds read-only paged-log checks (paged API deployed, all pages without duplicates, load-more grows the list) and prints counts only; mutation blocking unchanged. Verified against a local production build with a git-ignored copy (host/browser lines only); not run on production.
 - Docs: `docs/aizawa-nov16-followup.md`, `docs/testing.md`, this file. AGENTS.md / CLAUDE.md unchanged.
 - PR #53: `src/lib/server/generation-jobs.ts`, `supabase/functions/aio-store/index.ts`, `scripts/production-older-draft-check.mjs`, `tests/integration/generation-logs-pagination.integration.test.ts`, `tests/integration/wordpress.integration.test.ts`, `tests/e2e/aio-workflow.spec.ts`.
+- 12/14 branch:
+  - Code: `src/lib/article-sources.ts` (new), `src/lib/article-table-style.ts` (new), `src/lib/draft-html.ts`, `src/lib/server/article-generation.ts`, `src/lib/server/ai-schemas.ts`, `src/lib/article-quality.ts`, `src/lib/quality-edit-guidance.ts`, `src/lib/quality-regeneration-action.ts`, `src/lib/publication-quality.ts`, `src/types/aio.ts`, `src/components/aio/article-generator-app.tsx`.
+  - Tests: `tests/unit/article-sources.test.ts` (new), `tests/unit/article-table-style.test.ts` (new), `tests/unit/draft-html.test.ts`, `tests/unit/article-generation.test.ts`, `tests/unit/article-quality.test.ts`, `tests/e2e/aio-workflow.spec.ts`.
+  - Docs: this file.
 - PR #61:
   - Code: `src/lib/wordpress-rejection-hints.ts` (new), `src/lib/server/wordpress.ts`, `src/components/aio/article-generator-app.tsx`.
   - Tests: `tests/integration/wordpress-post-destination.integration.test.ts`, `tests/integration/wordpress.integration.test.ts`, `tests/e2e/aio-workflow.spec.ts`.
@@ -213,6 +259,12 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - Compare-and-set protects against delays after the server reads the revision, not before.
 - Unverified in this session: Codex history, the Windows working tree, production version and data counts, the customer Google Doc.
 - Earlier items still open: shared demo auth (no per-user isolation), human source review, 11/13 pending own records cleanup (below).
+- 12/14 branch (section 3f):
+  - The inline table styles survive the classic editor and a Custom HTML block. A visual paste into the block editor may turn the table into a table block and drop the styles. Not checked on Aizawa's site.
+  - The production `OPENAI_TEXT_MODEL` was not checked. The prompt changes were checked with mocks only; no paid generation was run.
+  - The quality check id `repetitive-necessity-phrasing` is renamed `repeated-expression`. Stored drafts do not keep check ids (the UI recomputes them), so nothing needs migrating.
+  - The source-name hint matches the listed sources only. A name of an unlisted competitor in the body is not found.
+  - The editor cannot remove a source from 参考資料・出典. Before 12/14 the list could not be changed at all.
 
 ## 7. CodeRabbit Review
 - PR kotakase2022-jpg/aio#50, review of `8344f5e`: 5 actionable comments.
@@ -257,6 +309,25 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     - Major: `/<[^>]*>/g` is quadratic on a long body without `>` (64 KB took seconds). It is replaced by a single linear pass, and the site's message after a hint is cut to 300 characters.
     - Each finding has a test that fails on the previous code.
 - Codex GitHub review: not performed on #50, #51, #53, #58 or #59 (usage limit); no credits added.
+- PR kotakase2022-jpg/aio#63 (12/14 Phase 1, opened 12/15):
+  - Codex GitHub review of `849673e`: 1 finding (P2), fixed in `40be52b`. After a source heading, every paragraph with a link moved to 参考資料・出典. A closing sentence such as ご相談は…お問い合わせ…から受け付けています。 therefore left the copied HTML and the posts, and only its link text was listed. Now only source entries move (section 3f). The 3 new tests fail on the previous code.
+  - CodeRabbit review of `849673e` (finished after `40be52b` was pushed): 1 Major and 4 Minor findings, all real and fixed in the next commit. Each has a test that fails on the previous code.
+    - Major: a paragraph or list item with a sentence after its link (資料Aは2026年度分だけが対象です。) moved to 参考資料・出典. Mostly covered by `40be52b`; a note after a link may no longer hold a sentence end.
+    - The 8-source cap applied to declarations too. A ninth source absorbed from the body lost its link, and an edited label of a ninth source went back to the old one. Now only the guessed fallback is capped.
+    - The export re-added a URL whose fetch was unusable when a body source list linked it. It now leaves out the same URLs as the source list.
+    - `abstract-noun-ending` matched 鍵になる in the middle of a sentence. It now matches only at the end.
+    - Both style checks counted the titles in 参考資料・出典. They now skip that block.
+    - CodeRabbit then replied in the Major thread: text between two links was still lost (資料Aは2026年度分のみ対象、資料B). Fixed in the next commit. The same commit keeps text that runs into a 参照ページ or こちら link (詳しくはこちら) and text before a linked label (2026年度分は資料A). The 6 cases fail on the previous code; 2 more tests guard the accepted formats.
+    - CodeRabbit then replied again in the same thread: a condition after a separator before こちら moved into the source list as that link's label (資料A、対象は2026年度分のみ（こちら）). Fixed in the next commit: between two links, and before こちら, only a clear label form is read as a label. The same commit keeps a line that no link takes as its label (資料A<br>2026年度分のみ対象). The cases fail on the previous code.
+    - Codex review of `7ef9895`: 1 finding (P2), fixed in the same commit: 中小企業庁：<a>資料名</a> lost its publisher when moved. A publisher written before a linked title now stays with it; a lead-in such as 出典： does not count.
+    - CodeRabbit re-review of `7e5fcb1` (requested at 14:53 JST): 1 Major, 4 Minor and 1 outside-diff finding, all real and fixed in the next commit. Each has a test that fails on the previous code.
+      - Major: after a source heading, any short line with 参考 or 出典 counted as a note on the list and was removed (参考資料は申請時に提出しないでください。). Now only stock lines that introduce the list are removed.
+      - The sources of a section that stayed in the body (a sub-heading came after its links) were still returned when another section moved, and generation added them to sources. A section now adds its sources only when it is removed.
+      - Label reading split lines only at `<br>`, so a note in the first paragraph of an entry became part of the next label. Paragraphs and blocks now split lines there too, and source-code line breaks are spaces, so a publisher on its own source line is kept.
+      - Before a first 参照ページ link, a condition was read as the label and moved (対象は2026年度分のみ（参照ページ）). Every generic link now needs a clear label form.
+      - A 「／」 between two sources became part of the second publisher (／金融庁). Both label readers now drop the same leading separators.
+      - Outside the diff: `generic-phrases` and `verbose-ai-phrasing` counted source titles in the block (3 titles with 一般的に failed the check). They now skip the block.
+    - Found while checking the same code after `44ea0dd`: a list number written before a label (1. 中小企業庁「…」) became part of the publisher. Fixed in the next commit, with a test that fails on the previous code.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -282,10 +353,32 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     - the updated 401 integration test;
     - the new E2E test.
   - Two contract tests were updated to the new detail. The alt-text 403 mock now carries the `code` and `data` that WordPress sends.
+- 12/14 (Phase 1 branch), local Windows session, with the project config (Chrome channel):
+  - Baseline on `5a57432` before the changes: 59 files and 654 tests PASS.
+  - Final tree: `npm run quality` PASS in one run:
+    - typecheck, lint and integrity (67 files);
+    - 61 files and 693 tests; contract 15;
+    - coverage S/B/F/L 88.89/80.09/93.32/89.62%;
+    - E2E 91/91;
+    - build.
+  - Two text changes landed while that run was going (the quality regeneration instruction and the `reference-info-digestion` detail). The affected unit files (187 tests) and the three E2E flows that read those texts or the new editor were run again on a build made after them: PASS.
+  - The first full E2E run had one failure: the expectation of the old 「各セクションの濃さ」 guidance (… 費用、期間、出典). The guidance now ends in 条件, because the body should not carry sources; the expectation was updated, not removed.
+  - Changed expectations are the intended spec changes only: the new 参考資料・出典 format, competitor articles left out, usage notes not printed, 重要です and similar no longer generic, the renamed check id. No test was skipped or deleted.
+  - A rendered sample of the export (PC width and phone width) was checked by eye: header row, borders, alternating rows, horizontal scroll on the phone, 「よくある質問（FAQ）」 and the 参考資料・出典 lines.
+  - Not run: a paste into a real WordPress editor, a paid generation with the new prompt, CI.
+- 12/15 (PR #63), local Windows session, with the project config:
+  - `npm run quality` PASS in one run on `849673e`: 61 files and 693 tests; contract 15; coverage S/B/F/L 88.89/80.09/93.32/89.62%; E2E 91/91; build.
+  - After the Codex fix (`40be52b`), `npm run quality` PASS again in one run: 696 tests; contract 15; coverage 88.88/80.02/93.36/89.69%; E2E 91/91; build.
+  - After the CodeRabbit fixes, `npm run quality` PASS again in one run: 702 tests; contract 15; coverage 88.91/80.08/93.39/89.70%; E2E 91/91; build.
+  - After the fix for text between two links, `npm run quality` PASS again in one run: 705 tests; contract 15; coverage 88.93/80.21/93.39/89.71%; E2E 91/91; build.
+  - After the fixes for the condition before こちら, link-less lines and the publisher before a linked title, `npm run quality` PASS again in one run: 708 tests; contract 15; coverage 88.98/80.35/93.42/89.78%; E2E 91/91; build.
+  - After the fixes for the CodeRabbit re-review of `7e5fcb1`, `npm run quality` PASS again in one run: 714 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
+  - After the list-number fix, `npm run quality` PASS again in one run: 715 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
 ## 10. Next Recommended Action
+0. 12/14 (section 3f): Aizawa accepted the changes on 12/15, and the owner asked for the release. Push the branch `claude/aizawa-dec14-paste-and-writing-rules`, open the PR, handle CodeRabbit, merge and release. No WordPress test site is available, so the paste into a real editor is left to Aizawa's draft preview, which the 12/15 comment asks for. After the release, the comments promised to tell Aizawa the release date and asked them to generate a few articles and check whether edits went down; messages to Aizawa stay drafts for the owner.
 1. Send Aizawa the evening reply. It was given to the owner outside this repository and has not been sent. It withdraws the 投稿 check from Aizawa and asks the site side for two changes (section 3e). Current production: `dpl_BgQns9d74GwbtDGfyRzF14eYeomX` (PR #61); rollback `dpl_AkQuX4NMABeYSZSy24dFfoAb3BSp`.
 2. After the site side reports the changes, and the developer's check of 投稿 drafts (no leftover test article, or what was found), Aizawa (or the owner):
    - saves the connection again;
@@ -329,4 +422,4 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - The WordPress routes return the site's own status code.
 - WebFetch on the Windows workstation goes out through the owner's line in Japan (ipinfo: JP), so it is not an overseas vantage point.
 - Extra git worktrees get no husky hooks (`core.hooksPath` is the relative `.husky/_`, which `npm ci` did not create there). Run the hook commands by hand before committing and pushing.
-- `npm run test:integrity` misreads a test whose body (comments included) has an odd number of apostrophes and reports "does not appear to contain an assertion"; avoid `'` in comments inside tests.
+- `npm run test:integrity` misreads a test whose body (comments included) has an odd number of apostrophes and reports "does not appear to contain an assertion"; avoid `'` in comments inside tests. A regex literal with an odd number of `"` (for example `/ style="[^"]*"/g`) has the same effect; build it with `new RegExp(...)` instead.

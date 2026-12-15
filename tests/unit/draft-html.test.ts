@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { appendFaqBlockWhenNeeded, buildDraftArticleHtml } from "@/lib/draft-html";
+import {
+  appendFaqBlockWhenNeeded,
+  buildDraftArticleHtml,
+  collectDraftSourceList,
+} from "@/lib/draft-html";
+import { updateDeclaredSourceLabel } from "@/lib/article-sources";
 import { createSampleDraft } from "../fixtures/article";
 
 describe("draft HTML rendering", () => {
@@ -756,7 +761,7 @@ describe("draft HTML rendering", () => {
     expect(html).toContain('src="https://app.example.com/uploads/authors/test-author.png"');
   });
 
-  test("appends source URLs from the AI result to publishable article HTML", () => {
+  test("appends the AI sources as a 参考資料・出典 block at the end of the article", () => {
     const html = buildDraftArticleHtml(
       createSampleDraft({
         editedBodyHtml: "<p>Body only.</p>",
@@ -764,10 +769,38 @@ describe("draft HTML rendering", () => {
     );
 
     expect(html).toContain('class="aio-source-block"');
-    expect(html).toContain('aria-label="参照元"');
-    expect(html).toContain('href="https://example.com/reference"');
-    expect(html).toContain("Reference page");
-    expect(html).toContain("Used for workflow framing.");
+    expect(html).toContain('aria-label="参考資料・出典"><h2>参考資料・出典</h2>');
+    expect(html).toContain(
+      '<p>Reference page<br />（<a href="https://example.com/reference" target="_blank" rel="noopener noreferrer">参照ページ</a>）</p>',
+    );
+    // usage_notes is an editor-facing note; the published list shows only the label and link.
+    expect(html).not.toContain("Used for workflow framing.");
+    expect(html.trim().endsWith("</section>")).toBe(true);
+    expect(html.lastIndexOf("aio-source-block")).toBeGreaterThan(html.lastIndexOf("aio-author-block"));
+  });
+
+  test("prints publisher and title as 機関名「資料名」 in the source block", () => {
+    const html = buildDraftArticleHtml(
+      createSampleDraft({
+        editedBodyHtml: "<p>Body only.</p>",
+        aiResult: {
+          ...createSampleDraft().aiResult,
+          sources: [
+            {
+              url: "https://example.com/reference",
+              publisher: "中小企業庁",
+              title: "経営改善計画策定支援",
+              usage_notes: "制度の対象者の説明に使用",
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(html).toContain(
+      '<p>中小企業庁「経営改善計画策定支援」<br />（<a href="https://example.com/reference" target="_blank" rel="noopener noreferrer">参照ページ</a>）</p>',
+    );
+    expect(html).not.toContain("制度の対象者の説明に使用");
   });
 
   test("does not duplicate source URLs that are already visible in the body", () => {
@@ -819,7 +852,7 @@ describe("draft HTML rendering", () => {
     expect(html).not.toContain('class="aio-source-block"');
   });
 
-  test("escapes source titles and notes before appending them", () => {
+  test("escapes source titles before appending them and never prints usage notes", () => {
     const html = buildDraftArticleHtml(
       createSampleDraft({
         editedBodyHtml: "<p>Body only.</p>",
@@ -838,7 +871,7 @@ describe("draft HTML rendering", () => {
 
     expect(html).toContain("https://example.com/unsafe?x=1&amp;y=2");
     expect(html).toContain("Reference &quot;quoted&quot; &lt;unsafe&gt;");
-    expect(html).toContain("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;");
+    expect(html).not.toContain("alert(");
     expect(html).not.toContain("<script>alert");
   });
 
@@ -920,7 +953,7 @@ describe("draft HTML rendering", () => {
     expect(html).not.toContain("入力フォームの参照情報です。");
   });
 
-  test("keeps fallback competitor links without exposing research-process notes", () => {
+  test("does not list registered competitor articles in 参考資料・出典", () => {
     const html = buildDraftArticleHtml(
       createSampleDraft({
         editedBodyHtml: "<p>Body only.</p>",
@@ -965,12 +998,11 @@ describe("draft HTML rendering", () => {
       }),
     );
 
-    expect(html).toContain('class="aio-source-block"');
-    expect(html).toContain('href="https://competitor.example.com/fetched"');
-    expect(html).toContain("Fetched competitor");
-    expect(html).toContain('href="https://competitor.example.com/input"');
-    expect(html).toContain('href="https://competitor.example.com/researched"');
-    expect(html).toContain("Researched competitor");
+    // Competitor articles inform comparison axes but are not sources of the article.
+    expect(html).not.toContain('class="aio-source-block"');
+    expect(html).not.toContain("competitor.example.com");
+    expect(html).not.toContain("Fetched competitor");
+    expect(html).not.toContain("Researched competitor");
     expect(html).not.toContain("競合URLから本文を取得しました。");
     expect(html).not.toContain("入力フォームの競合情報です。");
     expect(html).not.toContain("AI競合調査で参照した競合情報です。");
@@ -1411,5 +1443,176 @@ describe("draft HTML rendering", () => {
     expect(html).not.toContain("utm_source");
     expect(html).not.toContain("&quot;");
     expect(html).not.toContain('class="aio-source-block"');
+  });
+
+  describe("12/14 paste format", () => {
+    const referenceUrl = "https://example.com/reference";
+    const declaredSource = {
+      url: referenceUrl,
+      publisher: "中小企業庁",
+      title: "経営改善計画策定支援",
+      usage_notes: "計画策定の条件を確認した。",
+    };
+
+    test("orders the export as body, よくある質問（FAQ）, author, and 参考資料・出典", () => {
+      const draft = createSampleDraft({
+        editedBodyHtml: "<h2>資金繰りの確認</h2><p>計画を先に作ります。</p>",
+        faqItems: [{ question: "計画はいつ作りますか？", answer: "申し込みの前に作ります。" }],
+        images: [],
+        author: { name: "編集部", bio: "資金調達の記事を担当しています。" },
+      });
+      draft.aiResult = { ...draft.aiResult, sources: [declaredSource] };
+
+      const html = buildDraftArticleHtml(draft);
+      const body = html.indexOf("<h2>資金繰りの確認</h2>");
+      const faq = html.indexOf('<section class="aio-faq-block" aria-label="よくある質問（FAQ）"><h2>よくある質問（FAQ）</h2>');
+      const author = html.indexOf('class="aio-author-block"');
+      const sources = html.indexOf('<section class="aio-source-block" aria-label="参考資料・出典"><h2>参考資料・出典</h2>');
+
+      expect(body).toBe(0);
+      expect(faq).toBeGreaterThan(body);
+      expect(author).toBeGreaterThan(faq);
+      expect(sources).toBeGreaterThan(author);
+      expect(html).toContain("<h3>計画はいつ作りますか？</h3>");
+      expect(html).toContain("<p>申し込みの前に作ります。</p>");
+      expect(html.trimEnd().endsWith("</section>")).toBe(true);
+      expect(html).toContain(
+        `<p>中小企業庁「経営改善計画策定支援」<br />（<a href="${referenceUrl}" target="_blank" rel="noopener noreferrer">参照ページ</a>）</p>`,
+      );
+      expect(html).not.toContain("計画策定の条件を確認した。");
+    });
+
+    test("exports tables with portable inline styles that survive sanitizing", () => {
+      const html = buildDraftArticleHtml(
+        createSampleDraft({
+          editedBodyHtml:
+            '<h2>比較</h2><table style="color:red"><thead><tr><th>比較軸</th><th>融資</th><th>ファクタリング</th></tr></thead><tbody><tr><td>入金時期</td><td>審査後</td><td>早い</td></tr><tr><td>返済</td><td>あり</td><td>なし</td></tr></tbody></table>',
+          faqItems: [],
+          images: [],
+          author: {},
+        }),
+      );
+
+      expect(html).toContain('<div class="aio-table-scroll" style="overflow:auto;margin:0 0 1.5em;"><table style="width:100%;border-collapse:collapse;margin:0;min-width:420px;">');
+      expect(html).toMatch(/<th style="[^"]*background-color:#1e3a5f;color:#ffffff;font-weight:bold;[^"]*">比較軸<\/th>/);
+      expect(html).toMatch(/<td style="[^"]*background-color:#ffffff;[^"]*">入金時期<\/td>/);
+      expect(html).toMatch(/<td style="[^"]*background-color:#f1f5f9;[^"]*">返済<\/td>/);
+      expect(html).not.toContain("color:red");
+      expect(buildDraftArticleHtml(createSampleDraft({ editedBodyHtml: html, faqItems: [], images: [], author: {} })))
+        .toBe(html);
+    });
+
+    test("moves a 参考資料 section written in the body into the end-of-article block", () => {
+      const draft = createSampleDraft({
+        editedBodyHtml:
+          `<h2>資金繰りの確認</h2><p>計画を先に作ります。</p><h2>参考資料</h2><ul><li><a href="${referenceUrl}">中小企業庁「経営改善計画策定支援」</a></li></ul>`,
+        faqItems: [],
+        images: [],
+        author: {},
+      });
+      draft.aiResult = { ...draft.aiResult, sources: [] };
+
+      const html = buildDraftArticleHtml(draft);
+
+      expect(html).not.toContain("<h2>参考資料</h2>");
+      expect(html.match(new RegExp(`href="${referenceUrl}"`, "g"))).toHaveLength(1);
+      expect(html).toContain("<p>中小企業庁「経営改善計画策定支援」<br />（<a");
+      expect(html.indexOf("<h2>参考資料・出典</h2>")).toBeGreaterThan(html.indexOf("計画を先に作ります。"));
+    });
+
+    test("drops a registered competitor article from a body source section", () => {
+      const competitorUrl = "https://competitor.example.com/article";
+      const draft = createSampleDraft({
+        editedBodyHtml: `<h2>本文</h2><p>計画を先に作ります。</p><h2>出典</h2><ul><li><a href="${competitorUrl}">競合「比較記事」</a></li><li><a href="${referenceUrl}">中小企業庁「経営改善計画策定支援」</a></li></ul>`,
+        faqItems: [],
+        images: [],
+        author: {},
+      });
+      draft.aiResult = { ...draft.aiResult, sources: [] };
+      draft.inputPayload = {
+        ...draft.inputPayload,
+        competitors: [{ id: "competitor-1", url: competitorUrl, text: "" }],
+      };
+
+      const html = buildDraftArticleHtml(draft);
+
+      expect(html).not.toContain(competitorUrl);
+      expect(html).not.toContain("<h2>出典</h2>");
+      expect(html).toContain("中小企業庁「経営改善計画策定支援」");
+    });
+
+    test("does not list a body source whose fetch was unusable and keeps the usable one", () => {
+      const unusableUrl = "https://example.com/broken";
+      const draft = createSampleDraft({
+        editedBodyHtml: `<h2>本文</h2><p>計画を先に作ります。</p><h2>出典</h2><ul><li><a href="${unusableUrl}">機関「読めなかった資料」</a></li><li><a href="${referenceUrl}">中小企業庁「経営改善計画策定支援」</a></li></ul>`,
+        faqItems: [],
+        images: [],
+        author: {},
+        fetchedReferences: [
+          { url: referenceUrl, title: "Reference page", text: "AIO reference text", ok: true, sourceType: "url" },
+          { url: unusableUrl, title: "Broken", text: "", ok: true, evidenceUsable: false, sourceType: "url" },
+        ],
+      });
+      draft.aiResult = { ...draft.aiResult, sources: [] };
+
+      const html = buildDraftArticleHtml(draft);
+
+      expect(html).not.toContain(unusableUrl);
+      expect(html).not.toContain("読めなかった資料");
+      expect(html).not.toContain("<h2>出典</h2>");
+      expect(html).toContain("中小企業庁「経営改善計画策定支援」");
+    });
+
+    test("keeps a ninth source from the body and its edited label", () => {
+      const declared = Array.from({ length: 8 }, (_, index) => ({
+        url: `https://example.com/source-${index + 1}`,
+        publisher: "機関",
+        title: `資料${index + 1}`,
+        usage_notes: "",
+      }));
+      const ninthUrl = "https://example.org/ninth";
+      const draft = createSampleDraft({
+        editedBodyHtml: `<h2>本文</h2><p>計画を先に作ります。</p><h2>参考資料</h2><ul><li><a href="${ninthUrl}">金融庁「資金繰り支援」</a></li></ul>`,
+        faqItems: [],
+        images: [],
+        author: {},
+      });
+      draft.aiResult = { ...draft.aiResult, sources: declared };
+
+      const listed = collectDraftSourceList(draft);
+      expect(listed.map((source) => source.url)).toEqual([...declared.map((source) => source.url), ninthUrl]);
+
+      draft.aiResult = {
+        ...draft.aiResult,
+        sources: updateDeclaredSourceLabel(declared, listed, listed[8], { title: "資金繰り支援の概要" }),
+      };
+      const html = buildDraftArticleHtml(draft);
+
+      expect(html).toContain(`href="${ninthUrl}"`);
+      expect(html).toContain("金融庁「資金繰り支援の概要」");
+      expect(html).not.toContain("金融庁「資金繰り支援」<br");
+    });
+
+    test("lists the export's sources and marks one the body already links", () => {
+      const draft = createSampleDraft({
+        editedBodyHtml: `<h2>本文</h2><p><a href="${referenceUrl}">策定支援の案内</a>を確認します。</p>`,
+        faqItems: [],
+        images: [],
+        author: {},
+      });
+      draft.aiResult = {
+        ...draft.aiResult,
+        sources: [declaredSource, { url: "https://example.org/guide", publisher: "金融庁", title: "資金繰り支援", usage_notes: "" }],
+      };
+
+      const list = collectDraftSourceList(draft);
+
+      expect(list.map((source) => [source.url, source.linkedInBody])).toEqual([
+        [referenceUrl, true],
+        ["https://example.org/guide", false],
+      ]);
+      expect(buildDraftArticleHtml(draft)).toContain("金融庁「資金繰り支援」");
+      expect(buildDraftArticleHtml(draft)).not.toContain("中小企業庁「経営改善計画策定支援」");
+    });
   });
 });

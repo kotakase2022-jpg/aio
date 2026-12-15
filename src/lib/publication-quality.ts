@@ -203,7 +203,7 @@ function detectLinkIssues(html: string, requiredSourceUrls: string[]): Publicati
         id: "duplicate-source-link",
         severity: "warning",
         label: "出典リンク重複",
-        detail: `参照元一覧に同じURLが重複しています（${href}）。`,
+        detail: `参考資料・出典に同じURLが重複しています（${href}）。`,
       });
     }
     sourceKeys.add(key);

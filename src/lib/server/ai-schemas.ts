@@ -130,9 +130,10 @@ export const articleGenerationSchema = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["url", "title", "usage_notes"],
+        required: ["url", "publisher", "title", "usage_notes"],
         properties: {
           url: { type: "string", maxLength: 500 },
+          publisher: { type: "string", maxLength: 80 },
           title: { type: "string", maxLength: 180 },
           usage_notes: { type: "string", maxLength: 250 },
         },
