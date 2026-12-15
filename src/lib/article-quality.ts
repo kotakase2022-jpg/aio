@@ -478,13 +478,14 @@ export function evaluateArticleQuality(
   const text = normalizeText(stripHtml(html));
   const proseText = normalizeText(stripHtml(removeAuxiliaryQualityHtml(html)));
   // Source titles in 参考資料・出典 are other people's wording, which the body edit cannot change.
+  // The wording checks read the article without them; the source checks still read the full text.
   const styleText = normalizeText(stripHtml(removeManagedSourceBlockHtml(html)));
   const sentences = extractSentences(proseText);
   const sentenceEndings = extractSentenceEndings(proseText);
   const leadingConnectors = extractLeadingConnectors(proseText);
   const formulaicFrames = extractFormulaicSentenceFrames(proseText);
-  const genericPhraseHits = countPhraseHits(text, genericPhrases);
-  const verboseAiPhraseHits = countPhraseHits(text, verboseAiPhrases);
+  const genericPhraseHits = countPhraseHits(styleText, genericPhrases);
+  const verboseAiPhraseHits = countPhraseHits(styleText, verboseAiPhrases);
   const repeatedExpressionAllowance = Math.max(
     minimumRepeatedExpressionAllowance,
     Math.ceil(countVisibleCharacters(proseText || text) / repeatedExpressionCharactersPerUse),

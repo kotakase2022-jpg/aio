@@ -412,6 +412,104 @@ describe("absorbBodySourceSections", () => {
     ]);
   });
 
+  test("returns the sources of a removed section only", () => {
+    const keptList =
+      '<h2>出典</h2><ul><li>中小企業庁「資料A」（<a href="https://example.go.jp/a">参照ページ</a>）</li></ul><h3>補足</h3><p>本文の補足です。</p>';
+    const keptParagraph =
+      '<h2>出典</h2><p>中小企業庁「資料A」（<a href="https://example.go.jp/a">参照ページ</a>）</p><h3>補足</h3><p>本文の補足です。</p>';
+    const removed = '<h2>参考資料</h2><p>金融庁「資料B」（<a href="https://example.go.jp/b">参照ページ</a>）</p>';
+
+    for (const kept of [keptList, keptParagraph]) {
+      expect(absorbBodySourceSections(`${kept}${removed}`)).toEqual({
+        html: kept,
+        items: [{ url: "https://example.go.jp/b", publisher: "金融庁", title: "資料B" }],
+      });
+    }
+  });
+
+  test("removes a stock line that introduces the list, but not a short line about the sources", () => {
+    const entry = '<p>中小企業庁「経営改善計画策定支援」（<a href="https://example.go.jp/plan">参照ページ</a>）</p>';
+    for (const line of ["参考資料は申請時に提出しないでください。", "出典の情報は2026年4月時点のものです。"]) {
+      const html = `<h2>出典</h2><p>${line}</p>${entry}`;
+      expect(absorbBodySourceSections(html), line).toEqual({ html, items: [] });
+    }
+
+    for (const note of [
+      "出典は以下のとおりです。",
+      "本記事で参考にした資料は次のとおりです。",
+      "本記事の作成にあたり、以下の資料を参考にしました。",
+      "本記事は以下の公的資料をもとに作成しています。",
+      "以下は本記事で参照した資料です。",
+    ]) {
+      const result = absorbBodySourceSections(`<p>本文です。</p><h2>出典</h2><p>${note}</p>${entry}`);
+      expect(result.html, note).toBe("<p>本文です。</p>");
+      expect(result.items, note).toHaveLength(1);
+    }
+  });
+
+  test("reads paragraphs inside one entry as lines, and line breaks in the HTML source as spaces", () => {
+    const paragraphs =
+      '<h2>参考資料</h2><div><p><a href="https://example.com/a">資料A</a>（2024年3月時点）</p><p>金融庁「資金繰り支援」（<a href="https://example.go.jp/fsa">参照ページ</a>）</p></div>';
+    expect(absorbBodySourceSections(paragraphs).items).toEqual([
+      { url: "https://example.com/a", publisher: "", title: "資料A" },
+      { url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" },
+    ]);
+
+    const formatted = [
+      "<h2>参考資料</h2>",
+      "<ul>",
+      "  <li>",
+      "    中小企業庁：",
+      '    <a href="https://example.go.jp/plan">経営改善計画策定支援</a>',
+      "  </li>",
+      "  <li>",
+      "    金融庁",
+      '    「資金繰り支援」（<a href="https://example.go.jp/fsa">参照ページ</a>）',
+      "  </li>",
+      "</ul>",
+    ].join("\n");
+    expect(absorbBodySourceSections(formatted)).toEqual({
+      html: "",
+      items: [
+        { url: "https://example.go.jp/plan", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+        { url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" },
+      ],
+    });
+  });
+
+  test("keeps text before a 参照ページ link or a URL in the body unless it reads as a source label", () => {
+    const paragraph = '<h2>参考資料</h2><p>対象は2026年度分のみ（<a href="https://example.com/a">参照ページ</a>）</p>';
+    const listItem = '<h2>参考資料</h2><ul><li>対象は2026年度分のみ（<a href="https://example.com/a">参照ページ</a>）</li></ul>';
+    const urlLink = '<h2>参考資料</h2><p>対象は2026年度分のみ <a href="https://example.com/a">https://example.com/a</a></p>';
+    for (const html of [paragraph, listItem, urlLink]) {
+      expect(absorbBodySourceSections(html), html).toEqual({ html, items: [] });
+    }
+
+    const labels = [
+      '<h2>参考資料</h2><ul><li>中小企業庁「経営改善計画策定支援」（<a href="https://example.go.jp/plan">参照ページ</a>）</li>',
+      '<li>中小機構：資金繰りQ&amp;A（<a href="https://example.or.jp/qa">参照ページ</a>）</li>',
+      '<li>資金繰り支援｜金融庁 <a href="https://example.go.jp/fsa">https://example.go.jp/fsa</a></li></ul>',
+    ].join("");
+    expect(absorbBodySourceSections(labels)).toEqual({
+      html: "",
+      items: [
+        { url: "https://example.go.jp/plan", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+        { url: "https://example.or.jp/qa", publisher: "中小機構", title: "資金繰りQ&A" },
+        { url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" },
+      ],
+    });
+  });
+
+  test("drops the separator between two sources on one line from the second label", () => {
+    for (const separator of ["／", "｜", "、"]) {
+      const html = `<h2>参考資料</h2><p><a href="https://example.com/a">資料A</a>${separator}金融庁「資金繰り支援」（<a href="https://example.go.jp/fsa">参照ページ</a>）</p>`;
+      expect(absorbBodySourceSections(html).items, separator).toEqual([
+        { url: "https://example.com/a", publisher: "", title: "資料A" },
+        { url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" },
+      ]);
+    }
+  });
+
   test("does not touch the managed blocks", () => {
     const html =
       '<p>本文</p><section class="aio-source-block" aria-label="参照元"><h2>参照元</h2><ul><li><a href="https://example.com/a">https://example.com/a</a></li></ul></section>';

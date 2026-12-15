@@ -257,8 +257,9 @@ const managedBlockSelector = ".aio-source-block, .aio-faq-block, .aio-author-blo
 /**
  * Removes body sections that only list sources (参考資料・出典・参照元 and similar headings) and
  * returns their links, so the tool can list them in the managed block at the end. A section is
- * absorbed only when every list item carries a link and nothing but short notes surrounds the
- * links; anything else stays in the body untouched.
+ * absorbed only when its entries read as source entries and nothing but a stock line that
+ * introduces the list (「出典は以下のとおりです。」) comes before them; anything else stays in the body
+ * untouched and adds no sources.
  */
 export function absorbBodySourceSections(html: string): { html: string; items: AbsorbedSourceItem[] } {
   const $ = cheerio.load(html, { sourceCodeLocationInfo: true }, false);
@@ -276,6 +277,8 @@ export function absorbBodySourceSections(html: string): { html: string; items: A
     const level = Number(heading.tagName.slice(1));
     const siblings = (parent.children ?? []).slice((parent.children ?? []).indexOf(heading) + 1);
     const absorbedBlocks = [];
+    // Kept apart until the section is removed, so a section left in the body adds no sources.
+    const sectionItems: AbsorbedSourceItem[] = [];
     let sawLink = false;
     let aborted = false;
     let stoppedEarly = false;
@@ -327,7 +330,7 @@ export function absorbBodySourceSections(html: string): { html: string; items: A
           }
           break;
         }
-        for (const item of listItems) items.push(...extractSourceItems(item));
+        for (const item of listItems) sectionItems.push(...extractSourceItems(item));
         sawLink = true;
         absorbedBlocks.push(sibling);
         continue;
@@ -336,7 +339,7 @@ export function absorbBodySourceSections(html: string): { html: string; items: A
       // A paragraph whose link sits inside a sentence (「ご相談は<a>お問い合わせ</a>から…。」) is
       // reader-facing text, not a source entry; it stays in the body.
       if (links.length > 0 && isSourceEntryNode(sibling)) {
-        items.push(...extractSourceItems(sibling));
+        sectionItems.push(...extractSourceItems(sibling));
         sawLink = true;
         absorbedBlocks.push(sibling);
         continue;
@@ -378,6 +381,7 @@ export function absorbBodySourceSections(html: string): { html: string; items: A
     } else {
       ranges.push({ start: headingLocation.startOffset, end });
     }
+    items.push(...sectionItems);
   }
 
   if (ranges.length === 0) {
@@ -545,7 +549,7 @@ function extractSourceItems(container: SourceDomNode): AbsorbedSourceItem[] {
 
   const visit = (node: SourceDomNode) => {
     if (node.type === "text") {
-      pendingText += node.data ?? "";
+      pendingText += sourceTextData(node);
       return;
     }
     if (node.type !== "tag") return;
@@ -556,17 +560,22 @@ function extractSourceItems(container: SourceDomNode): AbsorbedSourceItem[] {
     if (node.name === "a") {
       const url = normalizeSourceUrl((node.attribs?.href ?? "").trim());
       const linkText = cleanLabelPart(nodeText(node));
+      const textBefore = lastMeaningfulLine(pendingText);
       const label = isGenericLinkText(linkText)
         ? // 「機関名「資料名」（参照ページ）」: the label precedes a generic link text.
-          splitSourceLabel(cleanSourceLabelText(lastMeaningfulLine(pendingText)), { allowColon: true })
-        : linkedTitleLabel(linkText, pendingText.split("\n").at(-1) ?? "");
+          splitSourceLabel(cleanSourceLabelText(textBefore), { allowColon: true })
+        : linkedTitleLabel(linkText, textBefore);
       pendingText = "";
       if (/^https?:\/\//i.test(url)) {
         items.push({ url, ...label });
       }
       return;
     }
+    // Paragraphs and other blocks inside an entry start new lines, as isSourceEntryNode reads them.
+    const isBlock = entryBlockTags.has(node.name ?? "");
+    if (isBlock) pendingText += "\n";
     for (const child of node.children ?? []) visit(child);
+    if (isBlock) pendingText += "\n";
   };
 
   for (const child of container.children ?? []) visit(child);
@@ -588,9 +597,33 @@ function linkedTitleLabel(linkText: string, textBefore: string) {
 
 const MAX_SOURCE_NOTE_LENGTH = 120;
 
-/** A short note about the list, such as 「出典は以下のとおりです。」. */
+const sourceNoteNoun =
+  "(?:出典|出典元|参考資料|参考文献|参考情報|参考サイト|参照元|参照資料|参照先|引用元|情報源|公的資料|公式情報|公式サイト|資料|文献|情報|サイト|ページ)";
+const sourceNoteList = "(?:以下|下記|次)";
+const sourceNoteReferred = "(?:参考|参照|引用)に?した";
+const sourceNoteArticle = "(?:本記事|この記事|当記事)";
+const sourceNotePatterns = [
+  // 出典は以下のとおりです。 本記事で参考にした資料は次のとおりです。
+  new RegExp(
+    `^(?:${sourceNoteArticle}[でが])?(?:${sourceNoteReferred})?(?:主な)?${sourceNoteNoun}(?:一覧)?(?:は|[：:])?${sourceNoteList}の?(?:とおり|通り)(?:です|となります)?。?$`,
+  ),
+  // 本記事の作成にあたり、以下の資料を参考にしました。 本記事は以下の資料をもとに作成しています。
+  new RegExp(
+    `^(?:${sourceNoteArticle}(?:の(?:作成|執筆))?(?:は|では|にあたり|にあたって|に際して|に際し)[、,]?)?${sourceNoteList}の(?:主な)?${sourceNoteNoun}(?:を|に)?(?:参考|参照|引用|もと|基)(?:に|と|として)?(?:作成|執筆)?(?:しました|しています|しております)。?$`,
+  ),
+  // 以下は本記事で参照した資料です。
+  new RegExp(
+    `^${sourceNoteList}は(?:${sourceNoteArticle}[でが]?)?${sourceNoteReferred}(?:主な)?${sourceNoteNoun}(?:の一覧)?です。?$`,
+  ),
+];
+
+/**
+ * A stock line that only introduces the list, such as 「出典は以下のとおりです。」. Any other line, even a
+ * short one about the sources (「参考資料は申請時に提出しないでください。」), is reader-facing text.
+ */
 function isSourceNoteText(text: string) {
-  return text.length <= MAX_SOURCE_NOTE_LENGTH && /参考|出典|参照|資料|引用|source|reference/i.test(text);
+  const note = text.replace(/\s+/g, "");
+  return note.length <= MAX_SOURCE_NOTE_LENGTH && sourceNotePatterns.some((pattern) => pattern.test(note));
 }
 
 const entryBlockTags = new Set([
@@ -598,20 +631,17 @@ const entryBlockTags = new Set([
   "table", "tr", "th", "td", "h1", "h2", "h3", "h4", "h5", "h6",
 ]);
 
-/**
- * generic: the link text is 参照ページ, こちら, a URL or similar, so the text before it is the label.
- * proseLike: the link text is one that sentences use, such as こちら.
- */
+/** generic: the link text is 参照ページ, こちら, a URL or similar, so the text before it is the label. */
 type SourceEntryToken =
   | { kind: "text"; text: string }
   | { kind: "break" }
-  | { kind: "link"; generic: boolean; proseLike: boolean };
+  | { kind: "link"; generic: boolean };
 
 function sourceEntryTokens(container: SourceDomNode) {
   const tokens: SourceEntryToken[] = [];
   const visit = (node: SourceDomNode) => {
     if (node.type === "text") {
-      tokens.push({ kind: "text", text: node.data ?? "" });
+      tokens.push({ kind: "text", text: sourceTextData(node) });
       return;
     }
     if (node.type !== "tag") return;
@@ -620,8 +650,7 @@ function sourceEntryTokens(container: SourceDomNode) {
       return;
     }
     if (node.name === "a" && normalizeSourceUrl((node.attribs?.href ?? "").trim())) {
-      const linkText = cleanLabelPart(nodeText(node));
-      tokens.push({ kind: "link", generic: isGenericLinkText(linkText), proseLike: isProseLinkText(linkText) });
+      tokens.push({ kind: "link", generic: isGenericLinkText(cleanLabelPart(nodeText(node))) });
       return;
     }
     const isBlock = entryBlockTags.has(node.name ?? "");
@@ -638,9 +667,10 @@ function sourceEntryTokens(container: SourceDomNode) {
  * before it and, after it, nothing, closing brackets, or a short note without a sentence end,
  * set off by a bracket or a colon. A link inside a sentence (「ご相談は<a>お問い合わせ</a>から受け付けて
  * います。」), a sentence after a link, text between two links that goes on with the sentence
- * (「<a>資料A</a>は2026年度分のみ対象、<a>資料B</a>」) or that may be a condition on the first link
- * (「<a>資料A</a>、対象は2026年度分のみ（<a>こちら</a>）」), or a line of prose makes it reader-facing
- * text, which must stay in the body.
+ * (「<a>資料A</a>は2026年度分のみ対象、<a>資料B</a>」), text before 参照ページ or こちら that is not a clear
+ * label and may be a condition (「対象は2026年度分のみ（<a>参照ページ</a>）」「<a>資料A</a>、対象は
+ * 2026年度分のみ（<a>こちら</a>）」), or a line of prose makes it reader-facing text, which must stay in
+ * the body.
  */
 function isSourceEntryNode(container: SourceDomNode) {
   const tokens = sourceEntryTokens(container);
@@ -694,10 +724,10 @@ function isSourceEntryNode(container: SourceDomNode) {
       // Before 参照ページ or こちら the text is the label, set off from the link by a bracket, a colon
       // or a space; text that runs into the link is a sentence (「詳しくは<a>こちら</a>」).
       if (before && !/[\s（(［\[【「『：:\-–—、,・／/｜|」』）)］\]】]$/.test(textSinceLink)) return false;
-      // Between two links the text may be a note on the first one, and before こちら it is often a
-      // sentence. There only a clear source label is read as the link's label.
+      // Only a clear source label is read as the link's label. Other text may be a condition, a note
+      // on an earlier link or a sentence, which would leave the body.
       const label = lastMeaningfulLine(labelSource);
-      if (label && (lineHasLink || token.proseLike) && !hasSourceLabelForm(label)) return false;
+      if (label && !hasSourceLabelForm(label)) return false;
     }
     // A waiting label line belongs only to a 参照ページ link with nothing but brackets before it.
     if (labelLineWaiting && !(token.generic && !hasMeaningfulText(textSinceLink))) return false;
@@ -746,11 +776,16 @@ function leadInRest(text: string) {
     .trim();
 }
 
+/** Separators, closing brackets and bullets before a label, such as the 「）、」 or 「／」 after an earlier source. */
+const leadingLabelSeparatorPattern = /^[\s・\-–—*＊※●■◆▪•）)］\]】」』、,／/｜|;；]+/;
+/** A lead-in before a label, such as 「出典：」. */
+const labelLeadInPattern = /^(?:出典|参考|参照|引用)(?:元|資料)?\s*[：:]\s*/;
+
 /** Text that reads as a source label: 機関名「資料名」, 「資料名」, 資料名｜機関名 or 機関名：資料名. */
 function hasSourceLabelForm(text: string) {
   const label = text
-    .replace(/^[\s・\-–—*＊※●■◆）)］\]】」』、,／/｜|;；]+/, "")
-    .replace(/^(?:出典|参考|参照|引用)(?:元|資料)?\s*[：:]\s*/, "")
+    .replace(leadingLabelSeparatorPattern, "")
+    .replace(labelLeadInPattern, "")
     .replace(/[\s（(［\[【：:、,・\-–—]+$/, "")
     .replace(/\s*[（(][^（）()]{0,40}[）)]$/, "")
     .trim();
@@ -762,9 +797,9 @@ function hasSourceLabelForm(text: string) {
   );
 }
 
-/** Link texts that sentences use (「詳しくは<a>こちら</a>」) more than source lists do. */
-function isProseLinkText(value: string) {
-  return /^(?:こちら|ここ|詳細|詳しくはこちら)$/.test(value.replace(/^[\s（(［\[【「]+|[\s）)］\]】」]+$/g, ""));
+/** Text of a text node. A line break in the HTML source is a space on the page, not a new line. */
+function sourceTextData(node: SourceDomNode) {
+  return (node.data ?? "").replace(/\s+/g, " ");
 }
 
 function nodeText(node: SourceDomNode): string {
@@ -793,9 +828,9 @@ function hasMeaningfulText(value: string) {
 function cleanSourceLabelText(value: string) {
   return cleanLabelPart(
     value
-      // A label after an earlier source on the same line starts with that source's 「）、」.
-      .replace(/^[\s・\-–—*＊※●■◆）)］\]】、,]+/, "")
-      .replace(/^(?:出典|参考|参照|引用)(?:元|資料)?\s*[：:]\s*/, "")
+      // A label after an earlier source on the same line starts with that source's 「）、」 or 「／」.
+      .replace(leadingLabelSeparatorPattern, "")
+      .replace(labelLeadInPattern, "")
       .replace(/[\s（(［\[【]+$/g, "")
       .replace(/\s*[（(][^（）()]{0,40}[）)]\s*$/g, "")
       .replace(/[\s：:、,・\-–—]+$/g, ""),

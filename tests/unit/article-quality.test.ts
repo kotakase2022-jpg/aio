@@ -1377,6 +1377,27 @@ describe("evaluateArticleQuality", () => {
     );
   });
 
+  test("does not count generic or verbose phrases in source titles, but still counts them in the body", () => {
+    const sourceLines = ["一般的に使われる資金繰り表", "近年の資金繰り支援", "多くの企業が使う計画書", "申請することができます", "相談することが可能です"]
+      .map((title, index) => `<p>機関「${title}」<br>（<a href="https://example.com/source-${index + 1}">参照ページ</a>）</p>`)
+      .join("");
+    const body = `
+      <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>
+      <p>結論として、支払いがいつ発生するかを確認する必要があります。当社の支援現場では、12件の相談で入金日の確認が遅れていました。</p>
+    `;
+    const withSources = evaluateArticleQuality(
+      `${body}<section class="aio-source-block" aria-label="参考資料・出典"><h2>参考資料・出典</h2>${sourceLines}</section>`,
+    );
+    const inBody = evaluateArticleQuality(
+      `${body}<p>一般的に、近年は多くの企業が申請することができます。窓口に相談することが可能です。</p>`,
+    );
+
+    expect(withSources.checks).toContainEqual(expect.objectContaining({ id: "generic-phrases", passed: true }));
+    expect(withSources.checks).toContainEqual(expect.objectContaining({ id: "verbose-ai-phrasing", passed: true }));
+    expect(inBody.checks).toContainEqual(expect.objectContaining({ id: "generic-phrases", passed: false }));
+    expect(inBody.checks).toContainEqual(expect.objectContaining({ id: "verbose-ai-phrasing", passed: false }));
+  });
+
   test("does not flag 焦点 or 鍵 used as ordinary nouns", () => {
     const result = evaluateArticleQuality(`
       <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>
