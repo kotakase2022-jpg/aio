@@ -302,11 +302,12 @@ export function absorbBodySourceSections(html: string): { html: string; items: A
         const listItems = block.children("li").toArray();
         const everyItemLinked =
           listItems.length > 0 &&
-          listItems.every((item) =>
-            $(item)
-              .find("a[href]")
-              .toArray()
-              .some((link) => /^https?:\/\//i.test(($(link).attr("href") ?? "").trim())),
+          listItems.every(
+            (item) =>
+              $(item)
+                .find("a[href]")
+                .toArray()
+                .some((link) => /^https?:\/\//i.test(($(link).attr("href") ?? "").trim())) && isSourceEntryNode(item),
           );
         if (!everyItemLinked) {
           if (sawLink) {
@@ -322,7 +323,9 @@ export function absorbBodySourceSections(html: string): { html: string; items: A
         continue;
       }
 
-      if (links.length > 0) {
+      // A paragraph whose link sits inside a sentence (「ご相談は<a>お問い合わせ</a>から…。」) is
+      // reader-facing text, not a source entry; it stays in the body.
+      if (links.length > 0 && isSourceEntryNode(sibling)) {
         items.push(...extractSourceItems(sibling));
         sawLink = true;
         absorbedBlocks.push(sibling);
@@ -330,7 +333,7 @@ export function absorbBodySourceSections(html: string): { html: string; items: A
       }
 
       const note = cleanText(block.text());
-      if (!sawLink && note.length <= 120 && /参考|出典|参照|資料|引用|source|reference/i.test(note)) {
+      if (!sawLink && links.length === 0 && isSourceNoteText(note)) {
         absorbedBlocks.push(sibling);
         continue;
       }
@@ -558,6 +561,99 @@ function extractSourceItems(container: SourceDomNode): AbsorbedSourceItem[] {
   return items;
 }
 
+const MAX_SOURCE_NOTE_LENGTH = 120;
+
+/** A short note about the list, such as 「出典は以下のとおりです。」. */
+function isSourceNoteText(text: string) {
+  return text.length <= MAX_SOURCE_NOTE_LENGTH && /参考|出典|参照|資料|引用|source|reference/i.test(text);
+}
+
+const entryBlockTags = new Set([
+  "p", "div", "li", "ul", "ol", "dl", "dt", "dd", "section", "article", "blockquote",
+  "table", "tr", "th", "td", "h1", "h2", "h3", "h4", "h5", "h6",
+]);
+
+type SourceEntryToken = { kind: "text"; text: string } | { kind: "break" } | { kind: "link" };
+
+function sourceEntryTokens(container: SourceDomNode) {
+  const tokens: SourceEntryToken[] = [];
+  const visit = (node: SourceDomNode) => {
+    if (node.type === "text") {
+      tokens.push({ kind: "text", text: node.data ?? "" });
+      return;
+    }
+    if (node.type !== "tag") return;
+    if (node.name === "br") {
+      tokens.push({ kind: "break" });
+      return;
+    }
+    if (node.name === "a" && normalizeSourceUrl((node.attribs?.href ?? "").trim())) {
+      tokens.push({ kind: "link" });
+      return;
+    }
+    const isBlock = entryBlockTags.has(node.name ?? "");
+    if (isBlock) tokens.push({ kind: "break" });
+    for (const child of node.children ?? []) visit(child);
+    if (isBlock) tokens.push({ kind: "break" });
+  };
+  for (const child of container.children ?? []) visit(child);
+  return tokens;
+}
+
+/**
+ * Whether a paragraph or list item reads as source entries: each link has at most a short label
+ * before it and, after it, nothing, closing brackets, or a note set off by a bracket or a colon.
+ * A link inside a sentence (「ご相談は<a>お問い合わせ</a>から受け付けています。」) or a line of prose
+ * makes it reader-facing text, which must stay in the body.
+ */
+function isSourceEntryNode(container: SourceDomNode) {
+  const tokens = sourceEntryTokens(container);
+  const squash = (value: string) => value.replace(/\s+/g, " ").trim();
+  let lineText = "";
+  let lineHasLink = false;
+  let textSinceLink = "";
+
+  const closeLine = () => {
+    const text = squash(lineText);
+    const isProse = !lineHasLink && text.includes("。") && !isSourceNoteText(text);
+    lineText = "";
+    lineHasLink = false;
+    textSinceLink = "";
+    return isProse;
+  };
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token.kind === "text") {
+      lineText += token.text;
+      textSinceLink += token.text;
+      continue;
+    }
+    if (token.kind === "break") {
+      if (closeLine()) return false;
+      continue;
+    }
+
+    const before = squash(textSinceLink);
+    if (before.length > MAX_SOURCE_NOTE_LENGTH || before.includes("。")) return false;
+    lineHasLink = true;
+    textSinceLink = "";
+
+    let after = "";
+    let next = index + 1;
+    for (; next < tokens.length; next += 1) {
+      const following = tokens[next];
+      if (following.kind !== "text") break;
+      after += following.text;
+    }
+    // Text between two links is the next link's label; it is checked as that link's "before".
+    if (next < tokens.length && tokens[next].kind === "link") continue;
+    const rest = squash(after).replace(/^[）)］\]】」』、,\s]+/, "");
+    if (rest && (rest.length > MAX_SOURCE_NOTE_LENGTH || !/^[：:\-–—（(｜|／/※]/.test(rest))) return false;
+  }
+  return !closeLine();
+}
+
 function nodeText(node: SourceDomNode): string {
   if (node.type === "text") return node.data ?? "";
   return (node.children ?? []).map(nodeText).join("");
@@ -579,7 +675,8 @@ function lastMeaningfulLine(value: string) {
 function cleanSourceLabelText(value: string) {
   return cleanLabelPart(
     value
-      .replace(/^[\s・\-–—*＊※●■◆]+/, "")
+      // A label after an earlier source on the same line starts with that source's 「）、」.
+      .replace(/^[\s・\-–—*＊※●■◆）)］\]】、,]+/, "")
       .replace(/^(?:出典|参考|参照|引用)(?:元|資料)?\s*[：:]\s*/, "")
       .replace(/[\s（(［\[【]+$/g, "")
       .replace(/\s*[（(][^（）()]{0,40}[）)]\s*$/g, "")

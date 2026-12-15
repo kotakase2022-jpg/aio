@@ -221,6 +221,56 @@ describe("absorbBodySourceSections", () => {
     }
   });
 
+  test("keeps a paragraph whose link sits inside a sentence after the source list", () => {
+    const closing = '<p>個別の相談は<a href="https://example.com/contact">お問い合わせ</a>から受け付けています。</p>';
+    const html = [
+      "<p>本文です。</p><h2>参考資料</h2>",
+      '<ul><li><a href="https://example.go.jp/plan">中小企業庁「経営改善計画策定支援」</a></li></ul>',
+      closing,
+    ].join("");
+
+    const result = absorbBodySourceSections(html);
+
+    expect(result.html).toBe(`<p>本文です。</p>${closing}`);
+    expect(result.items).toEqual([
+      { url: "https://example.go.jp/plan", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+    ]);
+  });
+
+  test("leaves a source heading followed by prose with links in the body", () => {
+    const inlineCitation =
+      '<h2>参考資料</h2><p>制度の詳細は<a href="https://example.go.jp/plan">中小企業庁のページ</a>をご覧ください。</p><ul><li><a href="https://example.com/a">資料A</a></li></ul>';
+    const linkedProseItem =
+      '<h2>参考</h2><ul><li>申請は<a href="https://example.go.jp/apply">申請ページ</a>から行えます。</li></ul>';
+    const proseLineBeforeLabel =
+      '<h2>出典</h2><p>ご相談は窓口で受け付けています。<br>中小企業庁「経営改善計画策定支援」<br>（<a href="https://example.go.jp/plan">参照ページ</a>）</p>';
+    const linkedNote =
+      '<h2>参考資料</h2><p>参考資料は<a href="https://example.go.jp/plan">こちら</a>からご覧いただけます。</p>';
+
+    for (const html of [inlineCitation, linkedProseItem, proseLineBeforeLabel, linkedNote]) {
+      expect(absorbBodySourceSections(html)).toEqual({ html, items: [] });
+    }
+  });
+
+  test("still reads entries with a note after the link and several sources on one line", () => {
+    const html = [
+      "<h2>参考資料</h2>",
+      '<ul><li><a href="https://example.go.jp/plan">中小企業庁「経営改善計画策定支援」</a>：計画策定の支援制度の概要</li>',
+      '<li>出典：<a href="https://example.or.jp/qa">中小機構「資金繰りQ&amp;A」</a>（2024年3月時点）</li></ul>',
+      '<p>金融庁「資金繰り支援」（<a href="https://example.go.jp/fsa">参照ページ</a>）、日本政策金融公庫「融資制度」（<a href="https://example.go.jp/jfc">参照ページ</a>）</p>',
+    ].join("");
+
+    const result = absorbBodySourceSections(html);
+
+    expect(result.html).toBe("");
+    expect(result.items).toEqual([
+      { url: "https://example.go.jp/plan", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+      { url: "https://example.or.jp/qa", publisher: "中小機構", title: "資金繰りQ&A" },
+      { url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" },
+      { url: "https://example.go.jp/jfc", publisher: "日本政策金融公庫", title: "融資制度" },
+    ]);
+  });
+
   test("does not touch the managed blocks", () => {
     const html =
       '<p>本文</p><section class="aio-source-block" aria-label="参照元"><h2>参照元</h2><ul><li><a href="https://example.com/a">https://example.com/a</a></li></ul></section>';
