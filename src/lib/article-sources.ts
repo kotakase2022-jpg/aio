@@ -583,7 +583,8 @@ const entryBlockTags = new Set([
   "table", "tr", "th", "td", "h1", "h2", "h3", "h4", "h5", "h6",
 ]);
 
-type SourceEntryToken = { kind: "text"; text: string } | { kind: "break" } | { kind: "link" };
+/** generic: the link text is 参照ページ, こちら, a URL or similar, so the text before it is the label. */
+type SourceEntryToken = { kind: "text"; text: string } | { kind: "break" } | { kind: "link"; generic: boolean };
 
 function sourceEntryTokens(container: SourceDomNode) {
   const tokens: SourceEntryToken[] = [];
@@ -598,7 +599,7 @@ function sourceEntryTokens(container: SourceDomNode) {
       return;
     }
     if (node.name === "a" && normalizeSourceUrl((node.attribs?.href ?? "").trim())) {
-      tokens.push({ kind: "link" });
+      tokens.push({ kind: "link", generic: isGenericLinkText(cleanLabelPart(nodeText(node))) });
       return;
     }
     const isBlock = entryBlockTags.has(node.name ?? "");
@@ -614,8 +615,9 @@ function sourceEntryTokens(container: SourceDomNode) {
  * Whether a paragraph or list item reads as source entries: each link has at most a short label
  * before it and, after it, nothing, closing brackets, or a short note without a sentence end,
  * set off by a bracket or a colon. A link inside a sentence (「ご相談は<a>お問い合わせ</a>から受け付けて
- * います。」), a sentence after a link, or a line of prose makes it reader-facing text, which must
- * stay in the body.
+ * います。」), a sentence after a link, text between two links that goes on with the sentence
+ * (「<a>資料A</a>は2026年度分のみ対象、<a>資料B</a>」), or a line of prose makes it reader-facing
+ * text, which must stay in the body.
  */
 function isSourceEntryNode(container: SourceDomNode) {
   const tokens = sourceEntryTokens(container);
@@ -647,6 +649,14 @@ function isSourceEntryNode(container: SourceDomNode) {
 
     const before = squash(textSinceLink);
     if (before.length > MAX_SOURCE_NOTE_LENGTH || before.includes("。")) return false;
+    // Text right after an earlier link goes on with its sentence unless a separator, a bracket
+    // or a colon sets it off (「<a>資料A</a>は…」).
+    if (lineHasLink && before && !/^[\s）)］\]】」』、,・／/｜|;；：:\-–—（(［\[【※]/.test(textSinceLink)) return false;
+    // A link that carries its own label leaves the text before it out of the source list.
+    if (!token.generic && !isLeadInText(before)) return false;
+    // Before 参照ページ or こちら the text is the label, set off from the link by a bracket, a colon
+    // or a space; text that runs into the link is a sentence (「詳しくは<a>こちら</a>」).
+    if (token.generic && before && !/[\s（(［\[【「『：:\-–—、,・／/｜|」』）)］\]】]$/.test(textSinceLink)) return false;
     lineHasLink = true;
     textSinceLink = "";
 
@@ -666,6 +676,22 @@ function isSourceEntryNode(container: SourceDomNode) {
     }
   }
   return !closeLine();
+}
+
+/**
+ * Whether text before a link, which the source list does not keep, holds nothing a reader would
+ * miss: separators, a short note on the previous link (「（2024年3月時点）、」「：概要／」), a bullet or
+ * number, a short lead-in that ends with a colon (「出典：」「中小企業庁：」), or a short name before a
+ * quoted linked title (「中小企業庁「<a>資料名</a>」」).
+ */
+function isLeadInText(text: string) {
+  const rest = text
+    .replace(/^[\s）)］\]】」』、,・／/｜|;；]+/, "")
+    .replace(/^(?:[（(［\[【][^（）()［\]【】]{0,120}[）)］\]】]|[：:\-–—][^、,／/｜|;；]{0,120}[、,／/｜|;；])/, "")
+    .replace(/^[\s、,・／/｜|;；]+/, "")
+    .replace(/^(?:[\-–—*＊※●■◆▪•]|\d{1,2}[.)）．])\s*/, "")
+    .trim();
+  return !rest.replace(/[\s「『（(［\[【]+$/, "") || /^[^。、,「『]{1,40}[：:「『]$/.test(rest);
 }
 
 function nodeText(node: SourceDomNode): string {

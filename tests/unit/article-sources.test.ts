@@ -282,6 +282,62 @@ describe("absorbBodySourceSections", () => {
     }
   });
 
+  test("keeps text between two links, or before a linked label, in the body", () => {
+    const paragraph =
+      '<h2>参考資料</h2><p><a href="https://example.com/a">資料A</a>は2026年度分のみ対象、<a href="https://example.com/b">資料B</a></p>';
+    const listItem =
+      '<h2>参考資料</h2><ul><li><a href="https://example.com/a">資料A</a>は2026年度分のみ対象、<a href="https://example.com/b">資料B</a></li></ul>';
+    const genericSecondLink =
+      '<h2>参考資料</h2><p><a href="https://example.com/a">資料A</a>は2026年度分のみ対象、詳しくは<a href="https://example.com/b">こちら</a></p>';
+    const conditionAfterSeparator =
+      '<h2>参考資料</h2><ul><li><a href="https://example.com/a">資料A</a>、2026年度分のみ対象の<a href="https://example.com/b">資料B</a></li></ul>';
+    const conditionBeforeFirstLink = '<h2>参考資料</h2><p>2026年度分は<a href="https://example.com/a">資料A</a></p>';
+    const sentenceIntoGenericLink = '<h2>参考資料</h2><p>詳しくは<a href="https://example.com/a">こちら</a></p>';
+
+    for (const html of [
+      paragraph,
+      listItem,
+      genericSecondLink,
+      conditionAfterSeparator,
+      conditionBeforeFirstLink,
+      sentenceIntoGenericLink,
+    ]) {
+      expect(absorbBodySourceSections(html)).toEqual({ html, items: [] });
+    }
+  });
+
+  test("still reads a name before a quoted linked title and a label that ends right before 参照ページ", () => {
+    const html = [
+      "<h2>参考資料</h2>",
+      '<ul><li>中小企業庁「<a href="https://example.go.jp/plan">経営改善計画策定支援</a>」</li>',
+      '<li>金融庁「資金繰り支援」<a href="https://example.go.jp/fsa">参照ページ</a></li></ul>',
+    ].join("");
+
+    const result = absorbBodySourceSections(html);
+
+    expect(result.html).toBe("");
+    expect(result.items.map((item) => item.url)).toEqual(["https://example.go.jp/plan", "https://example.go.jp/fsa"]);
+    expect(result.items[1]).toEqual({ url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" });
+  });
+
+  test("still reads linked sources on one line with separators or short notes between them", () => {
+    const html = [
+      "<h2>参考資料</h2>",
+      '<p>参考：<a href="https://example.go.jp/plan">中小企業庁「経営改善計画策定支援」</a>：計画策定の支援／<a href="https://example.or.jp/qa">中小機構「資金繰りQ&amp;A」</a></p>',
+      '<ul><li><a href="https://example.go.jp/fsa">金融庁「資金繰り支援」</a>（2024年3月時点）、<a href="https://example.go.jp/jfc">日本政策金融公庫「融資制度」</a>：融資の概要</li></ul>',
+    ].join("");
+
+    const result = absorbBodySourceSections(html);
+
+    expect(result.html).toBe("");
+    expect(result.items).toEqual([
+      { url: "https://example.go.jp/plan", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+      { url: "https://example.or.jp/qa", publisher: "中小機構", title: "資金繰りQ&A" },
+      { url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" },
+      { url: "https://example.go.jp/jfc", publisher: "日本政策金融公庫", title: "融資制度" },
+    ]);
+  });
+
   test("still reads entries with a note after the link and several sources on one line", () => {
     const html = [
       "<h2>参考資料</h2>",

@@ -14,7 +14,7 @@
 - 2026-11-24: Aizawa reported that the guide's 「投稿先」 (コラム) was missing in the tool. PR #58 adds the post-type choice, released 13:48 JST. PR #59 shows WordPress post failures under the post button (section 3d). PR #59 was squash-merged as `3d73e43` after the CodeRabbit re-review and released at 15:57 JST (`dpl_AkQuX4NMABeYSZSy24dFfoAb3BSp`, section 2).
 - 2026-11-24 evening: Aizawa retested at 16:41–16:42 JST. Every REST call to the site got 403 from the site's server. The cause is inferred to be on the site side, in its server's overseas restriction of the REST API (section 3e). The site's settings were not seen, so this is not verified.
 - 2026-11-24 20:12 JST: PR #61 released (`dpl_BgQns9d74GwbtDGfyRzF14eYeomX`, section 2). A 401 or 403 from WordPress now shows its usual cause and fix on the screen.
-- 2026-12-14: Aizawa asked for fewer edits after generation: they copy the HTML into WordPress by hand and do not use the integration. Phase 1 (tables, 参考資料・出典, FAQ order and the writing rules) is implemented on the branch `claude/aizawa-dec14-paste-and-writing-rules` from `5a57432` (section 3f). Committed locally; not pushed, not released.
+- 2026-12-14: Aizawa asked for fewer edits after generation: they copy the HTML into WordPress by hand and do not use the integration. Phase 1 (tables, 参考資料・出典, FAQ order and the writing rules) is implemented on the branch `claude/aizawa-dec14-paste-and-writing-rules` from `5a57432` (section 3f). It is PR kotakase2022-jpg/aio#63 (section 7).
 - 2026-12-15: on the owner's instruction, the answers to the 12/14 request were posted as comments on Aizawa's request document, one per item and one with the questions for them (section 3f). The document lets us comment only.
 - 2026-12-15: Aizawa answered, relayed by the owner in chat: the changes are fine, proceed as they are. So competitor articles stay out of 参考資料・出典, and each source keeps 参照ページ (they did not ask for the URL). On the Japanese quality, they will first check how much it improved after the release. If needed, they will consider a model change under the same conditions, or an AI pass after generation that fixes only unnatural expressions. The owner then asked for the release without a further approval.
 - Last updated: 2026-12-15 (Claude Code, local Windows session, worktree `.claude/worktrees/aizawa-dec14-paste-format`)
@@ -194,8 +194,11 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Fetched pages that failed, or that are unusable as evidence, are left out too, also when a body source list links them (CodeRabbit on PR #63).
   - Every declared source is listed, also beyond 8: a list absorbed from the body and a label the editor changed are stored as declarations. Only the guessed fallback from the registered references is capped at 8 (CodeRabbit on PR #63).
   - A source list that the model or an editor writes in the body (a heading such as 参考資料 or 出典, then links only) moves to the end block at export and during generation. A section that holds more than links stays in the body.
-    - Only paragraphs and list items that read as source entries move: a short label before each link, and after it nothing, closing brackets, or a short note without a sentence end (。), set off by a bracket or a colon.
-    - A link inside a sentence (ご相談は…お問い合わせ…から受け付けています。), a sentence after a link (資料Aは2026年度分だけが対象です。), a line of prose, or a note that carries a link stays in the body. Before the fixes in PR #63 such a paragraph left the body and only its link text was listed (Codex and CodeRabbit).
+    - Only paragraphs and list items that read as source entries move.
+      - Before a link that carries its own label: only separators, a note on the previous link, a bullet, a short lead-in ending with a colon (出典：, 中小企業庁：), or a name before a quoted title.
+      - Before 参照ページ, こちら or a URL, the text is the label. A bracket, a colon, a space or a closing quote must set it off from the link.
+      - After a link: nothing, closing brackets, or a short note without a sentence end (。), set off by a bracket or a colon.
+    - These stay in the body: a link inside a sentence (ご相談は…お問い合わせ…から受け付けています。), a sentence after a link (資料Aは2026年度分だけが対象です。), text between two links that goes on with the sentence (資料Aは2026年度分のみ対象、資料B), text that runs into a link (詳しくはこちら), a line of prose, and a note that carries a link. Before the fixes in PR #63 such text left the body (Codex and CodeRabbit).
   - The dedupe rule is kept: a source already linked in the body is not repeated in the block. The editor shows that case.
   - The link text stays 参照ページ: the comment offered the URL itself instead, and Aizawa did not ask for it (12/15).
 - FAQ (1-③): the heading is 「よくある質問（FAQ）」; questions h3, answers p. The order of the export is body → FAQ → author → 参考資料・出典. The edit tab has 「記事全体のHTMLをコピー（FAQ・参考資料を含む）」, and the 本文HTML field says that it holds the body only. The preview's 「本文HTML」 copy and 「HTML出力」 were already the whole article; the panel now says so.
@@ -309,7 +312,8 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     - The export re-added a URL whose fetch was unusable when a body source list linked it. It now leaves out the same URLs as the source list.
     - `abstract-noun-ending` matched 鍵になる in the middle of a sentence. It now matches only at the end.
     - Both style checks counted the titles in 参考資料・出典. They now skip that block.
-    - A CodeRabbit re-review of the fixes was requested. This plan allows 1 review per hour.
+    - CodeRabbit then replied in the Major thread: text between two links was still lost (資料Aは2026年度分のみ対象、資料B). Fixed in the next commit. The same commit keeps text that runs into a 参照ページ or こちら link (詳しくはこちら) and text before a linked label (2026年度分は資料A). The 6 cases fail on the previous code; 2 more tests guard the accepted formats.
+    - A CodeRabbit re-review of the final head is requested when the limit resets (1 review per hour).
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -352,6 +356,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - `npm run quality` PASS in one run on `849673e`: 61 files and 693 tests; contract 15; coverage S/B/F/L 88.89/80.09/93.32/89.62%; E2E 91/91; build.
   - After the Codex fix (`40be52b`), `npm run quality` PASS again in one run: 696 tests; contract 15; coverage 88.88/80.02/93.36/89.69%; E2E 91/91; build.
   - After the CodeRabbit fixes, `npm run quality` PASS again in one run: 702 tests; contract 15; coverage 88.91/80.08/93.39/89.70%; E2E 91/91; build.
+  - After the fix for text between two links, `npm run quality` PASS again in one run: 705 tests; contract 15; coverage 88.93/80.21/93.39/89.71%; E2E 91/91; build.
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
