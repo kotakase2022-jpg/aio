@@ -510,6 +510,25 @@ describe("absorbBodySourceSections", () => {
     }
   });
 
+  test("drops list numbers written before labels, but not numbers that start a title", () => {
+    const html = [
+      "<h2>参考資料</h2><p>",
+      '1. 中小企業庁「経営改善計画策定支援」（<a href="https://example.go.jp/plan">参照ページ</a>）<br>',
+      '2) 金融庁：資金繰り支援（<a href="https://example.go.jp/fsa">参照ページ</a>）<br>',
+      '「2024年版 中小企業白書」（<a href="https://example.go.jp/white">参照ページ</a>）',
+      "</p>",
+    ].join("");
+
+    expect(absorbBodySourceSections(html)).toEqual({
+      html: "",
+      items: [
+        { url: "https://example.go.jp/plan", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+        { url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" },
+        { url: "https://example.go.jp/white", publisher: "", title: "2024年版 中小企業白書" },
+      ],
+    });
+  });
+
   test("does not touch the managed blocks", () => {
     const html =
       '<p>本文</p><section class="aio-source-block" aria-label="参照元"><h2>参照元</h2><ul><li><a href="https://example.com/a">https://example.com/a</a></li></ul></section>';

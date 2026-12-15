@@ -776,8 +776,11 @@ function leadInRest(text: string) {
     .trim();
 }
 
-/** Separators, closing brackets and bullets before a label, such as the 「）、」 or 「／」 after an earlier source. */
-const leadingLabelSeparatorPattern = /^[\s・\-–—*＊※●■◆▪•）)］\]】」』、,／/｜|;；]+/;
+/**
+ * Separators, closing brackets, bullets and list numbers before a label, such as the 「）、」 or 「／」
+ * after an earlier source, or 「1. 」. A number such as 3.11 or 2024年 is part of the label.
+ */
+const leadingLabelSeparatorPattern = /^(?:[\s・\-–—*＊※●■◆▪•）)］\]】」』、,／/｜|;；]+|\d{1,2}[.)）．](?!\d))+/;
 /** A lead-in before a label, such as 「出典：」. */
 const labelLeadInPattern = /^(?:出典|参考|参照|引用)(?:元|資料)?\s*[：:]\s*/;
 

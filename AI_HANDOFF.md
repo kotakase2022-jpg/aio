@@ -202,7 +202,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
       - Lines are split at `<br>` and at paragraphs and other blocks inside an entry, both when an entry is judged and when its labels are read. A line break in the HTML source is a space.
       - After a link: nothing, closing brackets, or a short note without a sentence end (。), set off by a bracket or a colon. Such a note (2024年3月時点) is not carried into the 参考資料・出典 block.
       - A publisher written before a linked title stays with it (中小企業庁：資料名, 中小企業庁「資料名」 → publisher 中小企業庁). A lead-in such as 出典： is not a publisher (Codex on PR #63).
-      - The separator between two sources on one line (、 ／ ｜) is not part of the second label.
+      - The separator between two sources on one line (、 ／ ｜) and a list number written in the text (1. or 2) before the label) are not part of a label. A number that starts a title (2024年版, 3.11) stays.
     - These stay in the body: a link inside a sentence (ご相談は…お問い合わせ…から受け付けています。), a sentence after a link (資料Aは2026年度分だけが対象です。), text between two links that goes on with the sentence (資料Aは2026年度分のみ対象、資料B), text that may be a condition on the first link (資料A、対象は2026年度分のみ（こちら）), text that runs into a link (詳しくはこちら), a line that no link takes as its label, a line of prose, and a note that carries a link. Before the fixes in PR #63 such text left the body (Codex and CodeRabbit).
   - The dedupe rule is kept: a source already linked in the body is not repeated in the block. The editor shows that case.
   - The link text stays 参照ページ: the comment offered the URL itself instead, and Aizawa did not ask for it (12/15).
@@ -327,6 +327,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
       - Before a first 参照ページ link, a condition was read as the label and moved (対象は2026年度分のみ（参照ページ）). Every generic link now needs a clear label form.
       - A 「／」 between two sources became part of the second publisher (／金融庁). Both label readers now drop the same leading separators.
       - Outside the diff: `generic-phrases` and `verbose-ai-phrasing` counted source titles in the block (3 titles with 一般的に failed the check). They now skip the block.
+    - Found while checking the same code after `44ea0dd`: a list number written before a label (1. 中小企業庁「…」) became part of the publisher. Fixed in the next commit, with a test that fails on the previous code.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -372,6 +373,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - After the fix for text between two links, `npm run quality` PASS again in one run: 705 tests; contract 15; coverage 88.93/80.21/93.39/89.71%; E2E 91/91; build.
   - After the fixes for the condition before こちら, link-less lines and the publisher before a linked title, `npm run quality` PASS again in one run: 708 tests; contract 15; coverage 88.98/80.35/93.42/89.78%; E2E 91/91; build.
   - After the fixes for the CodeRabbit re-review of `7e5fcb1`, `npm run quality` PASS again in one run: 714 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
+  - After the list-number fix, `npm run quality` PASS again in one run: 715 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
