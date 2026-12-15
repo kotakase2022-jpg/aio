@@ -3,7 +3,7 @@
 ## 0. Current Loop Phase
 - Current owner: Claude Code
 - Next owner: User / Codex. Remaining:
-  - 2026-12-14 request (section 3f): Aizawa accepted the changes on 2026-12-15. Release the Phase 1 branch `claude/aizawa-dec14-paste-and-writing-rules`: PR, CodeRabbit, merge, then the production release. The owner asked on 12/15 for the release without a further approval.
+  - 2026-12-14 request (section 3f): PR #63 was released on 2026-12-15 at 15:46 JST (section 2). Tell Aizawa: the 12/15 comments promised the release date and asked them to generate a few articles and check whether their edits went down. The notice is a draft for the owner and has not been sent.
   - Send Aizawa the evening reply. It is drafted outside this repository and has not been sent.
   - After the site side lifts its server's overseas REST restriction and exposes コラム to the REST API, retest 「投稿先」 and a draft post to コラム (section 3e).
   - Clean up own test records, with approval.
@@ -14,10 +14,11 @@
 - 2026-11-24: Aizawa reported that the guide's 「投稿先」 (コラム) was missing in the tool. PR #58 adds the post-type choice, released 13:48 JST. PR #59 shows WordPress post failures under the post button (section 3d). PR #59 was squash-merged as `3d73e43` after the CodeRabbit re-review and released at 15:57 JST (`dpl_AkQuX4NMABeYSZSy24dFfoAb3BSp`, section 2).
 - 2026-11-24 evening: Aizawa retested at 16:41–16:42 JST. Every REST call to the site got 403 from the site's server. The cause is inferred to be on the site side, in its server's overseas restriction of the REST API (section 3e). The site's settings were not seen, so this is not verified.
 - 2026-11-24 20:12 JST: PR #61 released (`dpl_BgQns9d74GwbtDGfyRzF14eYeomX`, section 2). A 401 or 403 from WordPress now shows its usual cause and fix on the screen.
-- 2026-12-14: Aizawa asked for fewer edits after generation: they copy the HTML into WordPress by hand and do not use the integration. Phase 1 (tables, 参考資料・出典, FAQ order and the writing rules) is implemented on the branch `claude/aizawa-dec14-paste-and-writing-rules` from `5a57432` (section 3f). It is PR kotakase2022-jpg/aio#63 (section 7).
+- 2026-12-14: Aizawa asked for fewer edits after generation: they copy the HTML into WordPress by hand and do not use the integration. Phase 1 (tables, 参考資料・出典, FAQ order and the writing rules) is implemented on the branch `claude/aizawa-dec14-paste-and-writing-rules` from `5a57432` (section 3f). It is PR kotakase2022-jpg/aio#63 (section 7), merged as `4d39881` and released on 12/15 (section 2).
 - 2026-12-15: on the owner's instruction, the answers to the 12/14 request were posted as comments on Aizawa's request document, one per item and one with the questions for them (section 3f). The document lets us comment only.
 - 2026-12-15: Aizawa answered, relayed by the owner in chat: the changes are fine, proceed as they are. So competitor articles stay out of 参考資料・出典, and each source keeps 参照ページ (they did not ask for the URL). On the Japanese quality, they will first check how much it improved after the release. If needed, they will consider a model change under the same conditions, or an AI pass after generation that fixes only unnatural expressions. The owner then asked for the release without a further approval.
-- Last updated: 2026-12-15 (Claude Code, local Windows session, worktree `.claude/worktrees/aizawa-dec14-paste-format`)
+- 2026-12-15 15:46 JST: PR #63 released (`dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv`, section 2): table styles, the 参考資料・出典 block, the FAQ order and the writing rules for pasting into WordPress.
+- Last updated: 2026-12-15 16:00 JST (Claude Code, local Windows session, worktree `.claude/worktrees/aizawa-dec14-paste-format`)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -75,6 +76,15 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Sign-in-free checks at 20:12 JST: the login page is 200 with the form; unauthenticated logs, post-types and post all get 401; the old default code gets 401.
   - Not checked: the screens after login (the session has no access code), and a real 401/403 from a site (the hints are covered by the integration and E2E tests).
   - Rollback = promote `dpl_AkQuX4NMABeYSZSy24dFfoAb3BSp` (PR #59), then check that `alias` points to it.
+- PR kotakase2022-jpg/aio#63 (12/14 Phase 1, section 3f) squash-merged as `4d39881` at 15:44 JST on 2026-12-15. Its tree is identical to the PR head `42524d4`; CI PASS on `42524d4`. CodeRabbit reviewed up to `7e5fcb1`, and every finding was fixed. It did not review the last two commits (`44ea0dd`, `42524d4`): the owner asked to release without waiting for its hourly limit (section 7).
+  - Released 2026-12-15 at 15:46 JST from the local Windows session. The owner had asked for the release without a further approval. Production is now `dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv`.
+  - Method: the same as PR #61. Upload with `vercel deploy --prod --skip-domain` from a clean detached worktree at `4d39881` (no `--yes`); the REST calls go through `vercel api`, so no token value was handled.
+  - 214 files. Against the previous production (210): 4 added (`src/lib/article-sources.ts`, `src/lib/article-table-style.ts` and their unit tests), 15 changed, 0 removed: the same set as `git diff b5d2fcc 4d39881`. After the build, the deployment's sources matched the local list exactly.
+  - Build READY: Compiled successfully, 20 static pages, all 17 API routes, no error lines. Before the promote, the canonical domain still pointed to `dpl_BgQns9d74GwbtDGfyRzF14eYeomX`.
+  - Promote: 201 at 15:46:31 JST. Afterwards the canonical alias and the project's production target both point to the new deployment.
+  - Sign-in-free checks at 15:46 JST: the login page is 200 with the form; the app without a session redirects (307) to /demo-login; unauthenticated logs, save-draft, approve-draft, generate-article, post-types and post all get 401. The old default code was not sent: this session sends no access code to production.
+  - Not checked: the screens after login (the session has no access code), a paid generation, and a paste into a real WordPress editor.
+  - Rollback = promote `dpl_BgQns9d74GwbtDGfyRzF14eYeomX` (PR #61), then check that `alias` points to it.
 
 ## 3. What Was Done
 - ③ cursor pagination for generation logs: `GET /api/generation-logs?cursor=&limit=` returns `{ logs, nextCursor, complete }`; first-page URL unchanged. Stable order = creation time desc + id (saving/posting no longer moves a log between pages). Supabase direct: SQL keyset; gateway (production): pages inside the existing `list_jobs` window (100 jobs / 400 newest-updated rows) and reports `complete:false` when that window is full; local: in-memory keyset. UI: 「さらに古いログを表示（20件ずつ）」, count badge, end/incomplete notices, load-more error keeps the list, automatic refresh keeps the loaded range (≤100).
@@ -178,8 +188,8 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     - after a 403, press 「再読み込み」 once the cause is fixed;
     - after a 401, nothing more is needed, because 保存 reloads the list.
 
-## 3f. Aizawa 12/14: paste format and writing rules (Phase 1, branch `claude/aizawa-dec14-paste-and-writing-rules`)
-- Request: Aizawa copies the article HTML from the tool into WordPress and wants fewer corrections afterwards. The request document is the customer's own and is not copied here. On 2026-12-15 the answers were posted as comments on that document: one per item and one with the questions for Aizawa. They say Phase 1 is done and not yet released, and they promise no date, cost or Phase 2. The longer reply draft outside this repository was not sent.
+## 3f. Aizawa 12/14: paste format and writing rules (Phase 1, PR #63, released 2026-12-15 15:46 JST)
+- Request: Aizawa copies the article HTML from the tool into WordPress and wants fewer corrections afterwards. The request document is the customer's own and is not copied here. On 2026-12-15 the answers were posted as comments on that document: one per item and one with the questions for Aizawa. They said Phase 1 was done and not yet released (it was released later that day, section 2), and they promise no date, cost or Phase 2. The longer reply draft outside this repository was not sent.
 - Tables (1-①): the export adds inline styles after sanitizing, so they survive a copy into the classic editor or a Custom HTML block. `src/lib/article-table-style.ts`:
   - navy header row with white text, borders, padding and alternating row backgrounds;
   - a `div.aio-table-scroll` wrapper with `overflow:auto`, and `min-width` of 140 px per column from 3 columns, so a wide table scrolls on phones;
@@ -241,6 +251,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - The approved write checks PASSED on 11/17 before the release (section 3c). After the release of PR #53, the older-draft check passed again and the `get_job_by_draft` path was confirmed on production (section 2).
 - Production changes made from this session: `aio-store` v6 → v7; the app release `dpl_4vhEWVZSwNqnF3eeF3XKjPM4k55m`; one unchanged save of the team's own 11/13 article; one synthetic article (one paid generation) with its own edit save, later saved once more unchanged by the post-release check. No WordPress post. No customer article changed. No message to Aizawa (draft only).
 - 2026-11-24: PR #58 and PR #59 are released (section 2). The local session that released PR #59 changed production only by that app release: no WordPress post, no production DB query, no message to Aizawa (the reply is a draft).
+- 2026-12-15: PR #63 is released (section 2). The session changed production only by that app release: no paid generation, no WordPress post, no production DB query. Its only messages to Aizawa were the comments on their request document, posted on the owner's instruction (section 0); the release notice is a draft.
 
 ## 6. Known Issues
 - Gateway window: resolved by `aio-store` v6 (`list_job_page`), confirmed in use on 11/17.
@@ -259,7 +270,8 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - Compare-and-set protects against delays after the server reads the revision, not before.
 - Unverified in this session: Codex history, the Windows working tree, production version and data counts, the customer Google Doc.
 - Earlier items still open: shared demo auth (no per-user isolation), human source review, 11/13 pending own records cleanup (below).
-- 12/14 branch (section 3f):
+- PR #63 (released 12/15, section 3f):
+  - CodeRabbit did not review the last two commits (`44ea0dd`, `42524d4`). Their tests fail on the previous code, and the quality gate and CI passed.
   - The inline table styles survive the classic editor and a Custom HTML block. A visual paste into the block editor may turn the table into a table block and drop the styles. Not checked on Aizawa's site.
   - The production `OPENAI_TEXT_MODEL` was not checked. The prompt changes were checked with mocks only; no paid generation was run.
   - The quality check id `repetitive-necessity-phrasing` is renamed `repeated-expression`. Stored drafts do not keep check ids (the UI recomputes them), so nothing needs migrating.
@@ -328,6 +340,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
       - A 「／」 between two sources became part of the second publisher (／金融庁). Both label readers now drop the same leading separators.
       - Outside the diff: `generic-phrases` and `verbose-ai-phrasing` counted source titles in the block (3 titles with 一般的に failed the check). They now skip the block.
     - Found while checking the same code after `44ea0dd`: a list number written before a label (1. 中小企業庁「…」) became part of the publisher. Fixed in the next commit, with a test that fails on the previous code.
+    - Merged at 15:44 JST on 12/15 without a CodeRabbit review of `44ea0dd` and `42524d4`: the owner asked to release without waiting for its hourly limit. CI PASS on `42524d4`; no review thread was open, and Codex left no comment on those commits.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -374,12 +387,13 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - After the fixes for the condition before こちら, link-less lines and the publisher before a linked title, `npm run quality` PASS again in one run: 708 tests; contract 15; coverage 88.98/80.35/93.42/89.78%; E2E 91/91; build.
   - After the fixes for the CodeRabbit re-review of `7e5fcb1`, `npm run quality` PASS again in one run: 714 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
   - After the list-number fix, `npm run quality` PASS again in one run: 715 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
+  - CI on the PR head `42524d4` PASS (typecheck, lint, tests, E2E, build). Production checks after the release are in section 2.
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
 ## 10. Next Recommended Action
-0. 12/14 (section 3f): Aizawa accepted the changes on 12/15, and the owner asked for the release. Push the branch `claude/aizawa-dec14-paste-and-writing-rules`, open the PR, handle CodeRabbit, merge and release. No WordPress test site is available, so the paste into a real editor is left to Aizawa's draft preview, which the 12/15 comment asks for. After the release, the comments promised to tell Aizawa the release date and asked them to generate a few articles and check whether edits went down; messages to Aizawa stay drafts for the owner.
-1. Send Aizawa the evening reply. It was given to the owner outside this repository and has not been sent. It withdraws the 投稿 check from Aizawa and asks the site side for two changes (section 3e). Current production: `dpl_BgQns9d74GwbtDGfyRzF14eYeomX` (PR #61); rollback `dpl_AkQuX4NMABeYSZSy24dFfoAb3BSp`.
+0. 12/14 (section 3f): PR #63 is released (12/15 15:46 JST, section 2). Tell Aizawa: the 12/15 comments promised the release date and asked them to generate a few articles and check whether their edits went down. The notice is a draft for the owner. No WordPress test site is available, so the paste into a real editor is left to Aizawa's draft preview. If the Japanese still reads unnaturally, Aizawa decides between a model comparison under the same conditions and an AI proofreading pass (section 3f, item 3).
+1. Send Aizawa the evening reply. It was given to the owner outside this repository and has not been sent. It withdraws the 投稿 check from Aizawa and asks the site side for two changes (section 3e). Current production: `dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv` (PR #63); rollback `dpl_BgQns9d74GwbtDGfyRzF14eYeomX` (PR #61).
 2. After the site side reports the changes, and the developer's check of 投稿 drafts (no leftover test article, or what was found), Aizawa (or the owner):
    - saves the connection again;
    - checks that 「投稿先」 lists コラム;
