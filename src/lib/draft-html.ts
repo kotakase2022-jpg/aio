@@ -6,8 +6,8 @@ import {
   absorbBodySourceSections,
   buildSourceBlockHtml,
   collectRenderableSources,
-  competitorOnlySourceKeys,
   draftSourceInput,
+  excludedSourceUrlKeys,
   mergeAbsorbedSources,
   type AbsorbedSourceItem,
   type RenderableSource,
@@ -194,10 +194,11 @@ export function collectDraftSourceList(draft: ArticleDraft): DraftSourceListItem
 }
 
 function mergeDraftSources(draft: ArticleDraft, absorbedItems: AbsorbedSourceItem[]) {
+  // The same URLs that collectRenderableSources leaves out: unusable fetches and competitor-only URLs.
   return mergeAbsorbedSources(
     collectRenderableSources(draft),
     absorbedItems,
-    competitorOnlySourceKeys(draftSourceInput(draft)),
+    excludedSourceUrlKeys(draftSourceInput(draft)),
   );
 }
 

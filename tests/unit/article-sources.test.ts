@@ -139,6 +139,26 @@ describe("collectRenderableSources", () => {
     });
   });
 
+  test("keeps every declared source beyond eight and caps only the guessed fallback list", () => {
+    const sources = Array.from({ length: 10 }, (_, index) => ({
+      url: `https://example.com/source-${index + 1}`,
+      publisher: "機関",
+      title: `資料${index + 1}`,
+      usage_notes: "",
+    }));
+    const declaredDraft = createSampleDraft({ aiResult: { ...sampleArticleResult, sources } });
+    const fallbackDraft = createSampleDraft({
+      aiResult: { ...sampleArticleResult, sources: [] },
+      inputPayload: {
+        ...sampleFormPayload,
+        references: Array.from({ length: 10 }, (_, index) => ({ id: `r-${index + 1}`, url: `https://example.com/ref-${index + 1}` })),
+      },
+    });
+
+    expect(collectRenderableSources(declaredDraft).map((source) => source.url)).toEqual(sources.map((source) => source.url));
+    expect(collectRenderableSources(fallbackDraft)).toHaveLength(8);
+  });
+
   test("falls back to registered references only, never to competitor URLs", () => {
     const draft = createSampleDraft({
       inputPayload: {
@@ -248,6 +268,16 @@ describe("absorbBodySourceSections", () => {
       '<h2>参考資料</h2><p>参考資料は<a href="https://example.go.jp/plan">こちら</a>からご覧いただけます。</p>';
 
     for (const html of [inlineCitation, linkedProseItem, proseLineBeforeLabel, linkedNote]) {
+      expect(absorbBodySourceSections(html)).toEqual({ html, items: [] });
+    }
+  });
+
+  test("keeps a paragraph or list item with a sentence after the link in the body", () => {
+    const paragraph = '<h2>参考資料</h2><p><a href="https://example.com/a">資料A</a>は2026年度分だけが対象です。</p>';
+    const listItem = '<h2>参考資料</h2><ul><li><a href="https://example.com/a">資料A</a>は2026年度分だけが対象です。</li></ul>';
+    const sentenceNote = '<h2>参考資料</h2><ul><li><a href="https://example.com/a">資料A</a>：2026年度分だけが対象です。</li></ul>';
+
+    for (const html of [paragraph, listItem, sentenceNote]) {
       expect(absorbBodySourceSections(html)).toEqual({ html, items: [] });
     }
   });

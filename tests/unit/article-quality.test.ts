@@ -1348,6 +1348,35 @@ describe("evaluateArticleQuality", () => {
     expect(check?.detail).toContain("「支払い予定が焦点です。」を「支払いがいつ発生するかを確認する必要があります。」と直す");
   });
 
+  test("flags 〜が鍵になる only at the end of a sentence, not before a noun", () => {
+    const result = evaluateArticleQuality(`
+      <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>
+      <p>結論として、回収が鍵になる条件を確認します。焦点となる月は、支払いが重なる月です。</p>
+    `);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "abstract-noun-ending", passed: true }),
+    );
+  });
+
+  test("does not count source titles in 参考資料・出典 as the article wording", () => {
+    const sourceLines = ["計画が重要です", "回収が重要です", "記録が重要です", "確認が重要です", "資金回収が鍵です"]
+      .map((title, index) => `<p>機関「${title}」<br>（<a href="https://example.com/source-${index + 1}">参照ページ</a>）</p>`)
+      .join("");
+    const result = evaluateArticleQuality(`
+      <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>
+      <p>結論として、支払いがいつ発生するかを確認する必要があります。当社の支援現場では、12件の相談で入金日の確認が遅れていました。</p>
+      <section class="aio-source-block" aria-label="参考資料・出典"><h2>参考資料・出典</h2>${sourceLines}</section>
+    `);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "repeated-expression", passed: true }),
+    );
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "abstract-noun-ending", passed: true }),
+    );
+  });
+
   test("does not flag 焦点 or 鍵 used as ordinary nouns", () => {
     const result = evaluateArticleQuality(`
       <h2>資金繰り表とは、入金と支払いの時期を月ごとに並べた表を指します</h2>

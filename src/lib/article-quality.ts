@@ -156,9 +156,12 @@ const repeatedExpressionFamilies = [
 const minimumRepeatedExpressionAllowance = 3;
 const repeatedExpressionCharactersPerUse = 1000;
 
-/** Stiff endings such as 「支払い予定が焦点です。」 that readers must reread to act on. */
+/**
+ * Stiff endings such as 「支払い予定が焦点です。」 that readers must reread to act on. Only at the
+ * end of a sentence: 「回収が鍵になる条件を確認します。」 modifies a noun and ends with a verb.
+ */
 const abstractNounEndingPattern =
-  /(?:焦点|論点|鍵|カギ|肝|要諦)(?:です|でした|になります|となります|となる|になる)/g;
+  /(?:焦点|論点|鍵|カギ|肝|要諦)(?:です|でした|になります|となります|となる|になる)(?=\s*(?:[。．.!！?？」』）)]|$))/g;
 
 const unsupportedStrongClaims = [
   "必ず",
@@ -474,6 +477,8 @@ export function evaluateArticleQuality(
 ): ArticleQualityEvaluation {
   const text = normalizeText(stripHtml(html));
   const proseText = normalizeText(stripHtml(removeAuxiliaryQualityHtml(html)));
+  // Source titles in 参考資料・出典 are other people's wording, which the body edit cannot change.
+  const styleText = normalizeText(stripHtml(removeManagedSourceBlockHtml(html)));
   const sentences = extractSentences(proseText);
   const sentenceEndings = extractSentenceEndings(proseText);
   const leadingConnectors = extractLeadingConnectors(proseText);
@@ -485,15 +490,15 @@ export function evaluateArticleQuality(
     Math.ceil(countVisibleCharacters(proseText || text) / repeatedExpressionCharactersPerUse),
   );
   const repeatedExpressions = repeatedExpressionFamilies
-    .map((family) => ({ label: family.label, count: countPhraseHits(text, family.phrases) }))
+    .map((family) => ({ label: family.label, count: countPhraseHits(styleText, family.phrases) }))
     .filter((family) => family.count > repeatedExpressionAllowance)
     .sort((left, right) => right.count - left.count);
   const repeatedExpressionExcess = repeatedExpressions.reduce(
     (total, family) => total + family.count - repeatedExpressionAllowance,
     0,
   );
-  const abstractNounEndings = Array.from(text.matchAll(abstractNounEndingPattern)).map((match) =>
-    extractSentenceAround(text, match.index ?? 0),
+  const abstractNounEndings = Array.from(styleText.matchAll(abstractNounEndingPattern)).map((match) =>
+    extractSentenceAround(styleText, match.index ?? 0),
   );
   const unsupportedClaimHits = countUnsupportedStrongClaimHits(text);
   const numericClaims = extractNumericClaims(text);
@@ -1104,6 +1109,13 @@ function removeAuxiliaryQualityHtml(html: string) {
       " ",
     )
     .replace(/<h[23][^>]*>\s*(?:FAQ(?:[:：][\s\S]*?)?|よくある質問(?:[（(]FAQ[）)])?|この記事の執筆者|参照元|参考資料・出典)\s*<\/h[23]>[\s\S]*?(?=<h[12]\b|$)/gi, " ");
+}
+
+function removeManagedSourceBlockHtml(html: string) {
+  return html.replace(
+    /<section\b[^>]*class=(["'])[^"']*\baio-source-block\b[^"']*\1[^>]*>[\s\S]*?<\/section>/gi,
+    " ",
+  );
 }
 
 function normalizeText(text: string) {

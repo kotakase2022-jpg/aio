@@ -4,6 +4,7 @@ import {
   buildDraftArticleHtml,
   collectDraftSourceList,
 } from "@/lib/draft-html";
+import { updateDeclaredSourceLabel } from "@/lib/article-sources";
 import { createSampleDraft } from "../fixtures/article";
 
 describe("draft HTML rendering", () => {
@@ -1538,6 +1539,58 @@ describe("draft HTML rendering", () => {
       expect(html).not.toContain(competitorUrl);
       expect(html).not.toContain("<h2>出典</h2>");
       expect(html).toContain("中小企業庁「経営改善計画策定支援」");
+    });
+
+    test("does not list a body source whose fetch was unusable and keeps the usable one", () => {
+      const unusableUrl = "https://example.com/broken";
+      const draft = createSampleDraft({
+        editedBodyHtml: `<h2>本文</h2><p>計画を先に作ります。</p><h2>出典</h2><ul><li><a href="${unusableUrl}">機関「読めなかった資料」</a></li><li><a href="${referenceUrl}">中小企業庁「経営改善計画策定支援」</a></li></ul>`,
+        faqItems: [],
+        images: [],
+        author: {},
+        fetchedReferences: [
+          { url: referenceUrl, title: "Reference page", text: "AIO reference text", ok: true, sourceType: "url" },
+          { url: unusableUrl, title: "Broken", text: "", ok: true, evidenceUsable: false, sourceType: "url" },
+        ],
+      });
+      draft.aiResult = { ...draft.aiResult, sources: [] };
+
+      const html = buildDraftArticleHtml(draft);
+
+      expect(html).not.toContain(unusableUrl);
+      expect(html).not.toContain("読めなかった資料");
+      expect(html).not.toContain("<h2>出典</h2>");
+      expect(html).toContain("中小企業庁「経営改善計画策定支援」");
+    });
+
+    test("keeps a ninth source from the body and its edited label", () => {
+      const declared = Array.from({ length: 8 }, (_, index) => ({
+        url: `https://example.com/source-${index + 1}`,
+        publisher: "機関",
+        title: `資料${index + 1}`,
+        usage_notes: "",
+      }));
+      const ninthUrl = "https://example.org/ninth";
+      const draft = createSampleDraft({
+        editedBodyHtml: `<h2>本文</h2><p>計画を先に作ります。</p><h2>参考資料</h2><ul><li><a href="${ninthUrl}">金融庁「資金繰り支援」</a></li></ul>`,
+        faqItems: [],
+        images: [],
+        author: {},
+      });
+      draft.aiResult = { ...draft.aiResult, sources: declared };
+
+      const listed = collectDraftSourceList(draft);
+      expect(listed.map((source) => source.url)).toEqual([...declared.map((source) => source.url), ninthUrl]);
+
+      draft.aiResult = {
+        ...draft.aiResult,
+        sources: updateDeclaredSourceLabel(declared, listed, listed[8], { title: "資金繰り支援の概要" }),
+      };
+      const html = buildDraftArticleHtml(draft);
+
+      expect(html).toContain(`href="${ninthUrl}"`);
+      expect(html).toContain("金融庁「資金繰り支援の概要」");
+      expect(html).not.toContain("金融庁「資金繰り支援」<br");
     });
 
     test("lists the export's sources and marks one the body already links", () => {

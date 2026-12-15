@@ -191,16 +191,18 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - `SourceItem` gains an optional `publisher`. The OpenAI schema requires `publisher` (strict schema), and the prompt asks for 機関名 in publisher and 資料名 in title. Drafts saved before 12/14 have no publisher: their title is split heuristically for display (「」 brackets, then pipes), never stored back until the editor changes it.
   - The edit tab has 機関名 and 資料名 inputs per listed source, with the line as the article shows it. Edits are saved in `aiResult.sources` (passthrough in `article-draft-schema`, no migration). Editing a fallback or body source turns the whole listed set into declarations, so the list does not change.
   - Competitor articles (input competitors, fetched competitors and competitor research) are left out of 参考資料・出典 unless the same URL is also a registered reference. The legacy fallback uses references only. Aizawa agreed to this on 12/15.
+  - Fetched pages that failed, or that are unusable as evidence, are left out too, also when a body source list links them (CodeRabbit on PR #63).
+  - Every declared source is listed, also beyond 8: a list absorbed from the body and a label the editor changed are stored as declarations. Only the guessed fallback from the registered references is capped at 8 (CodeRabbit on PR #63).
   - A source list that the model or an editor writes in the body (a heading such as 参考資料 or 出典, then links only) moves to the end block at export and during generation. A section that holds more than links stays in the body.
-    - Only paragraphs and list items that read as source entries move: a short label before each link, and after it nothing, closing brackets, or a short note set off by a bracket or a colon.
-    - A link inside a sentence (ご相談は…お問い合わせ…から受け付けています。), a line of prose, or a note that carries a link stays in the body. Before the fix in PR #63 such a paragraph left the body and only its link text was listed (Codex review).
+    - Only paragraphs and list items that read as source entries move: a short label before each link, and after it nothing, closing brackets, or a short note without a sentence end (。), set off by a bracket or a colon.
+    - A link inside a sentence (ご相談は…お問い合わせ…から受け付けています。), a sentence after a link (資料Aは2026年度分だけが対象です。), a line of prose, or a note that carries a link stays in the body. Before the fixes in PR #63 such a paragraph left the body and only its link text was listed (Codex and CodeRabbit).
   - The dedupe rule is kept: a source already linked in the body is not repeated in the block. The editor shows that case.
   - The link text stays 参照ページ: the comment offered the URL itself instead, and Aizawa did not ask for it (12/15).
 - FAQ (1-③): the heading is 「よくある質問（FAQ）」; questions h3, answers p. The order of the export is body → FAQ → author → 参考資料・出典. The edit tab has 「記事全体のHTMLをコピー（FAQ・参考資料を含む）」, and the 本文HTML field says that it holds the body only. The preview's 「本文HTML」 copy and 「HTML出力」 were already the whole article; the panel now says so.
 - Writing rules (2-①, 2-②), `src/lib/server/article-generation.ts` and `src/lib/article-quality.ts`:
   - The prompt forbids naming reference or competitor organizations and documents in the body, headings, FAQ, summary and takeaways, except names the reader needs (制度名, 申請先, 相談窓口). It forbids source sections and citation links in body_html.
   - The edit tab lists names of listed sources (publisher of 2+ characters, title of 4+) that appear in the body or FAQ, with a snippet. It is a hint, not a quality check.
-  - Natural expressions (重要です, 必要があります, 求められます, 欠かせません, 〜することが重要です) are no longer generic or verbose. New check `repeated-expression` (replaces `repetitive-necessity-phrasing`): a family of expressions is flagged above max(3, characters / 1000) uses. New check `abstract-noun-ending`: 〜が焦点です, 〜が論点です, 〜が鍵です and similar, with Aizawa's before/after example.
+  - Natural expressions (重要です, 必要があります, 求められます, 欠かせません, 〜することが重要です) are no longer generic or verbose. New check `repeated-expression` (replaces `repetitive-necessity-phrasing`): a family of expressions is flagged above max(3, characters / 1000) uses. New check `abstract-noun-ending`: 〜が焦点です, 〜が論点です, 〜が鍵です and similar, with Aizawa's before/after example. It matches only at the end of a sentence, so 回収が鍵になる条件 is not flagged. Both checks skip the 参考資料・出典 block, whose titles the body edit cannot change (CodeRabbit on PR #63).
   - Readability rules in the prompt: one point per sentence, clear subject and predicate, no long noun chains or unclear demonstratives, plain explanations of terms at first use.
   - Generation keeps FAQ and 参考資料 headings out of `headings`, which feed only the image prompts.
 - Not in Phase 1: the expressions that Aizawa's team registers themselves (Phase 2 in the unsent reply draft; the posted answers do not promise it), and removing a source from the list in the editor.
@@ -301,7 +303,13 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - Codex GitHub review: not performed on #50, #51, #53, #58 or #59 (usage limit); no credits added.
 - PR kotakase2022-jpg/aio#63 (12/14 Phase 1, opened 12/15):
   - Codex GitHub review of `849673e`: 1 finding (P2), fixed in `40be52b`. After a source heading, every paragraph with a link moved to 参考資料・出典. A closing sentence such as ご相談は…お問い合わせ…から受け付けています。 therefore left the copied HTML and the posts, and only its link text was listed. Now only source entries move (section 3f). The 3 new tests fail on the previous code.
-  - CodeRabbit: its review of `849673e` was still running when `40be52b` was pushed.
+  - CodeRabbit review of `849673e` (finished after `40be52b` was pushed): 1 Major and 4 Minor findings, all real and fixed in the next commit. Each has a test that fails on the previous code.
+    - Major: a paragraph or list item with a sentence after its link (資料Aは2026年度分だけが対象です。) moved to 参考資料・出典. Mostly covered by `40be52b`; a note after a link may no longer hold a sentence end.
+    - The 8-source cap applied to declarations too. A ninth source absorbed from the body lost its link, and an edited label of a ninth source went back to the old one. Now only the guessed fallback is capped.
+    - The export re-added a URL whose fetch was unusable when a body source list linked it. It now leaves out the same URLs as the source list.
+    - `abstract-noun-ending` matched 鍵になる in the middle of a sentence. It now matches only at the end.
+    - Both style checks counted the titles in 参考資料・出典. They now skip that block.
+    - A CodeRabbit re-review of the fixes was requested. This plan allows 1 review per hour.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -343,6 +351,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - 12/15 (PR #63), local Windows session, with the project config:
   - `npm run quality` PASS in one run on `849673e`: 61 files and 693 tests; contract 15; coverage S/B/F/L 88.89/80.09/93.32/89.62%; E2E 91/91; build.
   - After the Codex fix (`40be52b`), `npm run quality` PASS again in one run: 696 tests; contract 15; coverage 88.88/80.02/93.36/89.69%; E2E 91/91; build.
+  - After the CodeRabbit fixes, `npm run quality` PASS again in one run: 702 tests; contract 15; coverage 88.91/80.08/93.39/89.70%; E2E 91/91; build.
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 

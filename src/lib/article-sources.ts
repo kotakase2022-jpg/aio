@@ -72,15 +72,9 @@ export function collectRenderableSources(draft: ArticleDraft) {
  * article, so a URL registered only as a competitor is never listed.
  */
 export function collectRenderableSourcesFromInput(input: SourceCollectionInput): RenderableSource[] {
-  const unusableKeys = unusableFetchedSourceUrlKeys([
-    ...input.fetchedReferences,
-    ...input.fetchedCompetitors,
-  ]);
-  const excludedKeys = competitorOnlySourceKeys(input);
-  const isListable = (url: string) => {
-    const key = canonicalSourceUrlKey(url);
-    return Boolean(url) && !unusableKeys.has(key) && !excludedKeys.has(key);
-  };
+  const unusableKeys = unusableFetchedSourceKeys(input);
+  const excludedKeys = excludedSourceUrlKeys(input);
+  const isListable = (url: string) => Boolean(url) && !excludedKeys.has(canonicalSourceUrlKey(url));
 
   const declared = input.declaredSources
     .map((source, index) => declaredRenderableSource(source, index))
@@ -94,9 +88,25 @@ export function collectRenderableSourcesFromInput(input: SourceCollectionInput):
       .map((url) => fallbackRenderableSource(url, "")),
   ].filter((source) => isListable(source.url));
 
-  // New drafts declare the sources that support the article. Drafts without usable
-  // declarations keep the registered reference URLs as their source list.
-  return uniqueSourcesByUrl(declared.length > 0 ? declared : legacyFallback).slice(0, MAX_COLLECTED_SOURCES);
+  // New drafts declare the sources that support the article. Every declaration is kept: it may
+  // hold a list absorbed from the body or a label the editor changed, so dropping one would lose
+  // its link or bring back the old label. Drafts without usable declarations keep the registered
+  // reference URLs as their source list; only that guessed list is capped.
+  return declared.length > 0
+    ? uniqueSourcesByUrl(declared)
+    : uniqueSourcesByUrl(legacyFallback).slice(0, MAX_COLLECTED_SOURCES);
+}
+
+/**
+ * URLs that 参考資料・出典 never lists: fetched pages that failed or are unusable as evidence,
+ * and URLs registered only as competitors.
+ */
+export function excludedSourceUrlKeys(input: SourceCollectionInput) {
+  return new Set([...unusableFetchedSourceKeys(input), ...competitorOnlySourceKeys(input)]);
+}
+
+function unusableFetchedSourceKeys(input: SourceCollectionInput) {
+  return unusableFetchedSourceUrlKeys([...input.fetchedReferences, ...input.fetchedCompetitors]);
 }
 
 export function competitorOnlySourceKeys(input: SourceCollectionInput) {
@@ -602,9 +612,10 @@ function sourceEntryTokens(container: SourceDomNode) {
 
 /**
  * Whether a paragraph or list item reads as source entries: each link has at most a short label
- * before it and, after it, nothing, closing brackets, or a note set off by a bracket or a colon.
- * A link inside a sentence (「ご相談は<a>お問い合わせ</a>から受け付けています。」) or a line of prose
- * makes it reader-facing text, which must stay in the body.
+ * before it and, after it, nothing, closing brackets, or a short note without a sentence end,
+ * set off by a bracket or a colon. A link inside a sentence (「ご相談は<a>お問い合わせ</a>から受け付けて
+ * います。」), a sentence after a link, or a line of prose makes it reader-facing text, which must
+ * stay in the body.
  */
 function isSourceEntryNode(container: SourceDomNode) {
   const tokens = sourceEntryTokens(container);
@@ -649,7 +660,10 @@ function isSourceEntryNode(container: SourceDomNode) {
     // Text between two links is the next link's label; it is checked as that link's "before".
     if (next < tokens.length && tokens[next].kind === "link") continue;
     const rest = squash(after).replace(/^[）)］\]】」』、,\s]+/, "");
-    if (rest && (rest.length > MAX_SOURCE_NOTE_LENGTH || !/^[：:\-–—（(｜|／/※]/.test(rest))) return false;
+    // A note may describe the source (「：2024年3月時点」); a sentence after the link is body text.
+    if (rest && (rest.length > MAX_SOURCE_NOTE_LENGTH || rest.includes("。") || !/^[：:\-–—（(｜|／/※]/.test(rest))) {
+      return false;
+    }
   }
   return !closeLine();
 }
