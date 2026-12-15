@@ -3,7 +3,7 @@
 ## 0. Current Loop Phase
 - Current owner: Claude Code
 - Next owner: User / Codex. Remaining:
-  - 2026-12-14 request (section 3f): the Phase 1 branch `claude/aizawa-dec14-paste-and-writing-rules` is committed locally and not pushed. Push it, open a PR and get the CodeRabbit review. Send the reply to Aizawa, which is drafted outside this repository and has not been sent, and get their answer on whether competitor articles stay out of 参考資料・出典.
+  - 2026-12-14 request (section 3f): Aizawa accepted the changes on 2026-12-15. Release the Phase 1 branch `claude/aizawa-dec14-paste-and-writing-rules`: PR, CodeRabbit, merge, then the production release. The owner asked on 12/15 for the release without a further approval.
   - Send Aizawa the evening reply. It is drafted outside this repository and has not been sent.
   - After the site side lifts its server's overseas REST restriction and exposes コラム to the REST API, retest 「投稿先」 and a draft post to コラム (section 3e).
   - Clean up own test records, with approval.
@@ -15,7 +15,9 @@
 - 2026-11-24 evening: Aizawa retested at 16:41–16:42 JST. Every REST call to the site got 403 from the site's server. The cause is inferred to be on the site side, in its server's overseas restriction of the REST API (section 3e). The site's settings were not seen, so this is not verified.
 - 2026-11-24 20:12 JST: PR #61 released (`dpl_BgQns9d74GwbtDGfyRzF14eYeomX`, section 2). A 401 or 403 from WordPress now shows its usual cause and fix on the screen.
 - 2026-12-14: Aizawa asked for fewer edits after generation: they copy the HTML into WordPress by hand and do not use the integration. Phase 1 (tables, 参考資料・出典, FAQ order and the writing rules) is implemented on the branch `claude/aizawa-dec14-paste-and-writing-rules` from `5a57432` (section 3f). Committed locally; not pushed, not released.
-- Last updated: 2026-12-14 (Claude Code, local Windows session, worktree `.claude/worktrees/aizawa-dec14-paste-format`)
+- 2026-12-15: on the owner's instruction, the answers to the 12/14 request were posted as comments on Aizawa's request document, one per item and one with the questions for them (section 3f). The document lets us comment only.
+- 2026-12-15: Aizawa answered, relayed by the owner in chat: the changes are fine, proceed as they are. So competitor articles stay out of 参考資料・出典, and each source keeps 参照ページ (they did not ask for the URL). On the Japanese quality, they will first check how much it improved after the release. If needed, they will consider a model change under the same conditions, or an AI pass after generation that fixes only unnatural expressions. The owner then asked for the release without a further approval.
+- Last updated: 2026-12-15 (Claude Code, local Windows session, worktree `.claude/worktrees/aizawa-dec14-paste-format`)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -177,7 +179,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     - after a 401, nothing more is needed, because 保存 reloads the list.
 
 ## 3f. Aizawa 12/14: paste format and writing rules (Phase 1, branch `claude/aizawa-dec14-paste-and-writing-rules`)
-- Request: Aizawa copies the article HTML from the tool into WordPress and wants fewer corrections afterwards. The request document is the customer's own and is not copied here. The reply is a draft outside this repository and has not been sent.
+- Request: Aizawa copies the article HTML from the tool into WordPress and wants fewer corrections afterwards. The request document is the customer's own and is not copied here. On 2026-12-15 the answers were posted as comments on that document: one per item and one with the questions for Aizawa. They say Phase 1 is done and not yet released, and they promise no date, cost or Phase 2. The longer reply draft outside this repository was not sent.
 - Tables (1-①): the export adds inline styles after sanitizing, so they survive a copy into the classic editor or a Custom HTML block. `src/lib/article-table-style.ts`:
   - navy header row with white text, borders, padding and alternating row backgrounds;
   - a `div.aio-table-scroll` wrapper with `overflow:auto`, and `min-width` of 140 px per column from 3 columns, so a wide table scrolls on phones;
@@ -188,9 +190,10 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - The block is `<section class="aio-source-block" aria-label="参考資料・出典"><h2>参考資料・出典</h2>`, then one `<p>` per source: `機関名「資料名」<br />（<a …>参照ページ</a>）`. Usage notes are no longer printed; they stay in the editor as a hint.
   - `SourceItem` gains an optional `publisher`. The OpenAI schema requires `publisher` (strict schema), and the prompt asks for 機関名 in publisher and 資料名 in title. Drafts saved before 12/14 have no publisher: their title is split heuristically for display (「」 brackets, then pipes), never stored back until the editor changes it.
   - The edit tab has 機関名 and 資料名 inputs per listed source, with the line as the article shows it. Edits are saved in `aiResult.sources` (passthrough in `article-draft-schema`, no migration). Editing a fallback or body source turns the whole listed set into declarations, so the list does not change.
-  - Competitor articles (input competitors, fetched competitors and competitor research) are left out of 参考資料・出典 unless the same URL is also a registered reference. The legacy fallback uses references only. **This is the default until Aizawa answers** (the reply asks them).
+  - Competitor articles (input competitors, fetched competitors and competitor research) are left out of 参考資料・出典 unless the same URL is also a registered reference. The legacy fallback uses references only. Aizawa agreed to this on 12/15.
   - A source list that the model or an editor writes in the body (a heading such as 参考資料 or 出典, then links only) moves to the end block at export and during generation. A section that holds more than links stays in the body.
   - The dedupe rule is kept: a source already linked in the body is not repeated in the block. The editor shows that case.
+  - The link text stays 参照ページ: the comment offered the URL itself instead, and Aizawa did not ask for it (12/15).
 - FAQ (1-③): the heading is 「よくある質問（FAQ）」; questions h3, answers p. The order of the export is body → FAQ → author → 参考資料・出典. The edit tab has 「記事全体のHTMLをコピー（FAQ・参考資料を含む）」, and the 本文HTML field says that it holds the body only. The preview's 「本文HTML」 copy and 「HTML出力」 were already the whole article; the panel now says so.
 - Writing rules (2-①, 2-②), `src/lib/server/article-generation.ts` and `src/lib/article-quality.ts`:
   - The prompt forbids naming reference or competitor organizations and documents in the body, headings, FAQ, summary and takeaways, except names the reader needs (制度名, 申請先, 相談窓口). It forbids source sections and citation links in body_html.
@@ -198,7 +201,8 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Natural expressions (重要です, 必要があります, 求められます, 欠かせません, 〜することが重要です) are no longer generic or verbose. New check `repeated-expression` (replaces `repetitive-necessity-phrasing`): a family of expressions is flagged above max(3, characters / 1000) uses. New check `abstract-noun-ending`: 〜が焦点です, 〜が論点です, 〜が鍵です and similar, with Aizawa's before/after example.
   - Readability rules in the prompt: one point per sentence, clear subject and predicate, no long noun chains or unclear demonstratives, plain explanations of terms at first use.
   - Generation keeps FAQ and 参考資料 headings out of `headings`, which feed only the image prompts.
-- Not in Phase 1: the expressions that Aizawa's team registers themselves (Phase 2 in the reply draft), and removing a source from the list in the editor.
+- Not in Phase 1: the expressions that Aizawa's team registers themselves (Phase 2 in the unsent reply draft; the posted answers do not promise it), and removing a source from the list in the editor.
+- Item 3 (model and proofreading): no change. Aizawa will check the released Phase 1 first, then decide whether to compare models under the same conditions or add an AI proofreading pass after generation. The comment said the pass adds cost and time per article (about tens of yen).
 
 ## 4. Files Changed
 - `src/lib/server/generation-jobs.ts`, `src/lib/server/article-generation-job-runner.ts`, `src/lib/server/drafts.ts`, `src/types/aio.ts`
@@ -336,7 +340,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
 ## 10. Next Recommended Action
-0. 12/14 (section 3f): push the branch `claude/aizawa-dec14-paste-and-writing-rules` (committed locally), open the PR and handle CodeRabbit. Before release, paste an export into a WordPress classic editor and a Custom HTML block on a test site, and check the table on a phone width. Ask Aizawa about competitor articles in 参考資料・出典 (the default leaves them out).
+0. 12/14 (section 3f): Aizawa accepted the changes on 12/15, and the owner asked for the release. Push the branch `claude/aizawa-dec14-paste-and-writing-rules`, open the PR, handle CodeRabbit, merge and release. No WordPress test site is available, so the paste into a real editor is left to Aizawa's draft preview, which the 12/15 comment asks for. After the release, the comments promised to tell Aizawa the release date and asked them to generate a few articles and check whether edits went down; messages to Aizawa stay drafts for the owner.
 1. Send Aizawa the evening reply. It was given to the owner outside this repository and has not been sent. It withdraws the 投稿 check from Aizawa and asks the site side for two changes (section 3e). Current production: `dpl_BgQns9d74GwbtDGfyRzF14eYeomX` (PR #61); rollback `dpl_AkQuX4NMABeYSZSy24dFfoAb3BSp`.
 2. After the site side reports the changes, and the developer's check of 投稿 drafts (no leftover test article, or what was found), Aizawa (or the owner):
    - saves the connection again;
