@@ -316,8 +316,63 @@ describe("absorbBodySourceSections", () => {
     const result = absorbBodySourceSections(html);
 
     expect(result.html).toBe("");
-    expect(result.items.map((item) => item.url)).toEqual(["https://example.go.jp/plan", "https://example.go.jp/fsa"]);
-    expect(result.items[1]).toEqual({ url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" });
+    expect(result.items).toEqual([
+      { url: "https://example.go.jp/plan", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+      { url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" },
+    ]);
+  });
+
+  test("keeps the publisher written before a linked title, but not a lead-in such as 出典", () => {
+    const html = [
+      "<h2>参考資料</h2>",
+      '<ul><li>中小企業庁：<a href="https://example.go.jp/guide">経営改善計画策定支援</a></li>',
+      '<li>・中小機構「<a href="https://example.or.jp/qa">資金繰りQ&amp;A</a>」</li>',
+      '<li>出典：<a href="https://example.go.jp/fsa">資金繰り支援</a></li></ul>',
+    ].join("");
+
+    const result = absorbBodySourceSections(html);
+
+    expect(result.html).toBe("");
+    expect(result.items).toEqual([
+      { url: "https://example.go.jp/guide", publisher: "中小企業庁", title: "経営改善計画策定支援" },
+      { url: "https://example.or.jp/qa", publisher: "中小機構", title: "資金繰りQ&A" },
+      { url: "https://example.go.jp/fsa", publisher: "", title: "資金繰り支援" },
+    ]);
+  });
+
+  test("keeps an entry with a line that no link takes as its label in the body", () => {
+    const lineAfterLink = '<h2>参考資料</h2><ul><li><a href="https://example.com/a">資料A</a><br>2026年度分のみ対象</li></ul>';
+    const extraLineBeforeLabel =
+      '<h2>出典</h2><p>中小企業庁「経営改善計画策定支援」<br>補足：2026年度分のみ<br>（<a href="https://example.go.jp/plan">参照ページ</a>）</p>';
+    const lineBeforeLinkedTitle =
+      '<h2>参考資料</h2><p>中小企業庁<br><a href="https://example.go.jp/plan">経営改善計画策定支援</a></p>';
+
+    for (const html of [lineAfterLink, extraLineBeforeLabel, lineBeforeLinkedTitle]) {
+      expect(absorbBodySourceSections(html)).toEqual({ html, items: [] });
+    }
+  });
+
+  test("keeps a condition between a link and a following こちら or 参照ページ link in the body", () => {
+    const paragraph =
+      '<h2>参考資料</h2><p><a href="https://example.com/a">資料A</a>、対象は2026年度分のみ（<a href="https://example.com/b">こちら</a>）</p>';
+    const listItem =
+      '<h2>参考資料</h2><ul><li><a href="https://example.com/a">資料A</a>、対象は2026年度分のみ（<a href="https://example.com/b">参照ページ</a>）</li></ul>';
+    const quotedCondition =
+      '<h2>参考資料</h2><p><a href="https://example.com/a">資料A</a>、対象は「2026年度分」のみ（<a href="https://example.com/b">参照ページ</a>）</p>';
+    const sentenceBeforeKochira = '<h2>参考資料</h2><p>対象は2026年度分のみ（<a href="https://example.com/a">こちら</a>）</p>';
+
+    for (const html of [paragraph, listItem, quotedCondition, sentenceBeforeKochira]) {
+      expect(absorbBodySourceSections(html)).toEqual({ html, items: [] });
+    }
+
+    const labeled = absorbBodySourceSections(
+      '<h2>参考資料</h2><p><a href="https://example.com/a">資料A</a>、金融庁「資金繰り支援」（<a href="https://example.go.jp/fsa">こちら</a>）</p>',
+    );
+    expect(labeled.html).toBe("");
+    expect(labeled.items).toEqual([
+      { url: "https://example.com/a", publisher: "", title: "資料A" },
+      { url: "https://example.go.jp/fsa", publisher: "金融庁", title: "資金繰り支援" },
+    ]);
   });
 
   test("still reads linked sources on one line with separators or short notes between them", () => {

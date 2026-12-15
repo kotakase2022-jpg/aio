@@ -196,9 +196,11 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - A source list that the model or an editor writes in the body (a heading such as 参考資料 or 出典, then links only) moves to the end block at export and during generation. A section that holds more than links stays in the body.
     - Only paragraphs and list items that read as source entries move.
       - Before a link that carries its own label: only separators, a note on the previous link, a bullet, a short lead-in ending with a colon (出典：, 中小企業庁：), or a name before a quoted title.
-      - Before 参照ページ, こちら or a URL, the text is the label. A bracket, a colon, a space or a closing quote must set it off from the link.
-      - After a link: nothing, closing brackets, or a short note without a sentence end (。), set off by a bracket or a colon.
-    - These stay in the body: a link inside a sentence (ご相談は…お問い合わせ…から受け付けています。), a sentence after a link (資料Aは2026年度分だけが対象です。), text between two links that goes on with the sentence (資料Aは2026年度分のみ対象、資料B), text that runs into a link (詳しくはこちら), a line of prose, and a note that carries a link. Before the fixes in PR #63 such text left the body (Codex and CodeRabbit).
+      - Before 参照ページ, こちら or a URL, the text is the label. A bracket, a colon, a space or a closing quote must set it off from the link. Between two links, and before こちら, only a clear label form is read as the label (機関名「資料名」, 「資料名」, 資料名｜機関名, 機関名：資料名): other text there may be a note on the first link or a sentence.
+      - A line without a link counts only as the label line of a 参照ページ link on the next line (the tool's own two-line format).
+      - After a link: nothing, closing brackets, or a short note without a sentence end (。), set off by a bracket or a colon. Such a note (2024年3月時点) is not carried into the 参考資料・出典 block.
+      - A publisher written before a linked title stays with it (中小企業庁：資料名, 中小企業庁「資料名」 → publisher 中小企業庁). A lead-in such as 出典： is not a publisher (Codex on PR #63).
+    - These stay in the body: a link inside a sentence (ご相談は…お問い合わせ…から受け付けています。), a sentence after a link (資料Aは2026年度分だけが対象です。), text between two links that goes on with the sentence (資料Aは2026年度分のみ対象、資料B), text that may be a condition on the first link (資料A、対象は2026年度分のみ（こちら）), text that runs into a link (詳しくはこちら), a line that no link takes as its label, a line of prose, and a note that carries a link. Before the fixes in PR #63 such text left the body (Codex and CodeRabbit).
   - The dedupe rule is kept: a source already linked in the body is not repeated in the block. The editor shows that case.
   - The link text stays 参照ページ: the comment offered the URL itself instead, and Aizawa did not ask for it (12/15).
 - FAQ (1-③): the heading is 「よくある質問（FAQ）」; questions h3, answers p. The order of the export is body → FAQ → author → 参考資料・出典. The edit tab has 「記事全体のHTMLをコピー（FAQ・参考資料を含む）」, and the 本文HTML field says that it holds the body only. The preview's 「本文HTML」 copy and 「HTML出力」 were already the whole article; the panel now says so.
@@ -313,6 +315,8 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     - `abstract-noun-ending` matched 鍵になる in the middle of a sentence. It now matches only at the end.
     - Both style checks counted the titles in 参考資料・出典. They now skip that block.
     - CodeRabbit then replied in the Major thread: text between two links was still lost (資料Aは2026年度分のみ対象、資料B). Fixed in the next commit. The same commit keeps text that runs into a 参照ページ or こちら link (詳しくはこちら) and text before a linked label (2026年度分は資料A). The 6 cases fail on the previous code; 2 more tests guard the accepted formats.
+    - CodeRabbit then replied again in the same thread: a condition after a separator before こちら moved into the source list as that link's label (資料A、対象は2026年度分のみ（こちら）). Fixed in the next commit: between two links, and before こちら, only a clear label form is read as a label. The same commit keeps a line that no link takes as its label (資料A<br>2026年度分のみ対象). The cases fail on the previous code.
+    - Codex review of `7ef9895`: 1 finding (P2), fixed in the same commit: 中小企業庁：<a>資料名</a> lost its publisher when moved. A publisher written before a linked title now stays with it; a lead-in such as 出典： does not count.
     - A CodeRabbit re-review of the final head is requested when the limit resets (1 review per hour).
 
 ## 8. Optional Bugbot Findings
@@ -357,6 +361,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - After the Codex fix (`40be52b`), `npm run quality` PASS again in one run: 696 tests; contract 15; coverage 88.88/80.02/93.36/89.69%; E2E 91/91; build.
   - After the CodeRabbit fixes, `npm run quality` PASS again in one run: 702 tests; contract 15; coverage 88.91/80.08/93.39/89.70%; E2E 91/91; build.
   - After the fix for text between two links, `npm run quality` PASS again in one run: 705 tests; contract 15; coverage 88.93/80.21/93.39/89.71%; E2E 91/91; build.
+  - After the fixes for the condition before こちら, link-less lines and the publisher before a linked title, `npm run quality` PASS again in one run: 708 tests; contract 15; coverage 88.98/80.35/93.42/89.78%; E2E 91/91; build.
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
