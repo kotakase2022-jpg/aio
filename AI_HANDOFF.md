@@ -192,6 +192,8 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - The edit tab has 機関名 and 資料名 inputs per listed source, with the line as the article shows it. Edits are saved in `aiResult.sources` (passthrough in `article-draft-schema`, no migration). Editing a fallback or body source turns the whole listed set into declarations, so the list does not change.
   - Competitor articles (input competitors, fetched competitors and competitor research) are left out of 参考資料・出典 unless the same URL is also a registered reference. The legacy fallback uses references only. Aizawa agreed to this on 12/15.
   - A source list that the model or an editor writes in the body (a heading such as 参考資料 or 出典, then links only) moves to the end block at export and during generation. A section that holds more than links stays in the body.
+    - Only paragraphs and list items that read as source entries move: a short label before each link, and after it nothing, closing brackets, or a short note set off by a bracket or a colon.
+    - A link inside a sentence (ご相談は…お問い合わせ…から受け付けています。), a line of prose, or a note that carries a link stays in the body. Before the fix in PR #63 such a paragraph left the body and only its link text was listed (Codex review).
   - The dedupe rule is kept: a source already linked in the body is not repeated in the block. The editor shows that case.
   - The link text stays 参照ページ: the comment offered the URL itself instead, and Aizawa did not ask for it (12/15).
 - FAQ (1-③): the heading is 「よくある質問（FAQ）」; questions h3, answers p. The order of the export is body → FAQ → author → 参考資料・出典. The edit tab has 「記事全体のHTMLをコピー（FAQ・参考資料を含む）」, and the 本文HTML field says that it holds the body only. The preview's 「本文HTML」 copy and 「HTML出力」 were already the whole article; the panel now says so.
@@ -297,7 +299,9 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     - Major: `/<[^>]*>/g` is quadratic on a long body without `>` (64 KB took seconds). It is replaced by a single linear pass, and the site's message after a hint is cut to 300 characters.
     - Each finding has a test that fails on the previous code.
 - Codex GitHub review: not performed on #50, #51, #53, #58 or #59 (usage limit); no credits added.
-- 12/14 branch: no PR yet, so CodeRabbit has not reviewed it.
+- PR kotakase2022-jpg/aio#63 (12/14 Phase 1, opened 12/15):
+  - Codex GitHub review of `849673e`: 1 finding (P2), fixed in `40be52b`. After a source heading, every paragraph with a link moved to 参考資料・出典. A closing sentence such as ご相談は…お問い合わせ…から受け付けています。 therefore left the copied HTML and the posts, and only its link text was listed. Now only source entries move (section 3f). The 3 new tests fail on the previous code.
+  - CodeRabbit: its review of `849673e` was still running when `40be52b` was pushed.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -336,6 +340,9 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Changed expectations are the intended spec changes only: the new 参考資料・出典 format, competitor articles left out, usage notes not printed, 重要です and similar no longer generic, the renamed check id. No test was skipped or deleted.
   - A rendered sample of the export (PC width and phone width) was checked by eye: header row, borders, alternating rows, horizontal scroll on the phone, 「よくある質問（FAQ）」 and the 参考資料・出典 lines.
   - Not run: a paste into a real WordPress editor, a paid generation with the new prompt, CI.
+- 12/15 (PR #63), local Windows session, with the project config:
+  - `npm run quality` PASS in one run on `849673e`: 61 files and 693 tests; contract 15; coverage S/B/F/L 88.89/80.09/93.32/89.62%; E2E 91/91; build.
+  - After the Codex fix (`40be52b`), `npm run quality` PASS again in one run: 696 tests; contract 15; coverage 88.88/80.02/93.36/89.69%; E2E 91/91; build.
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
