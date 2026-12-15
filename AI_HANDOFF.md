@@ -354,7 +354,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
       - Outside the diff: `generic-phrases` and `verbose-ai-phrasing` counted source titles in the block (3 titles with 一般的に failed the check). They now skip the block.
     - Found while checking the same code after `44ea0dd`: a list number written before a label (1. 中小企業庁「…」) became part of the publisher. Fixed in the next commit, with a test that fails on the previous code.
     - Merged at 15:44 JST on 12/15 without a CodeRabbit review of `44ea0dd` and `42524d4`: the owner asked to release without waiting for its hourly limit. CI PASS on `42524d4`; no review thread was open, and Codex left no comment on those commits.
-- PR kotakase2022-jpg/aio#66 (dependency audit): CodeRabbit reviews it when it opens; its result and the response are recorded on the PR.
+- PR kotakase2022-jpg/aio#66 (dependency audit): when it opened at 16:38 JST, CodeRabbit had used up its free reviews (the next one about 33 minutes later) and did not review it. Request `@coderabbitai review` after the limit resets, then answer its findings on the PR. A Codex review of `0351475` was running at that time.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
