@@ -3,7 +3,7 @@
 ## 0. Current Loop Phase
 - Current owner: Claude Code
 - Next owner: User / Codex. Remaining:
-  - 2026-12-14 request (section 3f): PR #63 was released on 2026-12-15 at 15:46 JST (section 2). Tell Aizawa: the 12/15 comments promised the release date and asked them to generate a few articles and check whether their edits went down. The notice is a draft for the owner and has not been sent.
+  - 2026-12-14 request (section 3f): PR #63 was released on 2026-12-15 at 15:46 JST (section 2). On the owner's instruction, the release notice was posted at 16:09 JST as a comment on Aizawa's request document. It asks Aizawa to generate a few articles, paste the whole-article HTML into a カスタムHTML block, check the draft preview, and report whether their edits went down. Wait for that result.
   - Send Aizawa the evening reply. It is drafted outside this repository and has not been sent.
   - After the site side lifts its server's overseas REST restriction and exposes コラム to the REST API, retest 「投稿先」 and a draft post to コラム (section 3e).
   - Clean up own test records, with approval.
@@ -251,7 +251,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - The approved write checks PASSED on 11/17 before the release (section 3c). After the release of PR #53, the older-draft check passed again and the `get_job_by_draft` path was confirmed on production (section 2).
 - Production changes made from this session: `aio-store` v6 → v7; the app release `dpl_4vhEWVZSwNqnF3eeF3XKjPM4k55m`; one unchanged save of the team's own 11/13 article; one synthetic article (one paid generation) with its own edit save, later saved once more unchanged by the post-release check. No WordPress post. No customer article changed. No message to Aizawa (draft only).
 - 2026-11-24: PR #58 and PR #59 are released (section 2). The local session that released PR #59 changed production only by that app release: no WordPress post, no production DB query, no message to Aizawa (the reply is a draft).
-- 2026-12-15: PR #63 is released (section 2). The session changed production only by that app release: no paid generation, no WordPress post, no production DB query. Its only messages to Aizawa were the comments on their request document, posted on the owner's instruction (section 0); the release notice is a draft.
+- 2026-12-15: PR #63 is released (section 2). The session changed production only by that app release: no paid generation, no WordPress post, no production DB query. Its only messages to Aizawa were comments on their request document, posted on the owner's instruction: the 7 answers before the release, and the release notice at 16:09 JST (section 0).
 
 ## 6. Known Issues
 - Gateway window: resolved by `aio-store` v6 (`list_job_page`), confirmed in use on 11/17.
@@ -392,7 +392,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
 ## 10. Next Recommended Action
-0. 12/14 (section 3f): PR #63 is released (12/15 15:46 JST, section 2). Tell Aizawa: the 12/15 comments promised the release date and asked them to generate a few articles and check whether their edits went down. The notice is a draft for the owner. No WordPress test site is available, so the paste into a real editor is left to Aizawa's draft preview. If the Japanese still reads unnaturally, Aizawa decides between a model comparison under the same conditions and an AI proofreading pass (section 3f, item 3).
+0. 12/14 (section 3f): PR #63 is released (12/15 15:46 JST, section 2). Aizawa was told at 16:09 JST, by a comment on their request document posted on the owner's instruction. Next is Aizawa's result from a few new articles: whether their edits went down. No WordPress test site is available, so the paste into a real editor is left to Aizawa's draft preview. If the Japanese still reads unnaturally, Aizawa decides between a model comparison under the same conditions and an AI proofreading pass (section 3f, item 3).
 1. Send Aizawa the evening reply. It was given to the owner outside this repository and has not been sent. It withdraws the 投稿 check from Aizawa and asks the site side for two changes (section 3e). Current production: `dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv` (PR #63); rollback `dpl_BgQns9d74GwbtDGfyRzF14eYeomX` (PR #61).
 2. After the site side reports the changes, and the developer's check of 投稿 drafts (no leftover test article, or what was found), Aizawa (or the owner):
    - saves the connection again;
