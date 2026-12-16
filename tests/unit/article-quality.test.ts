@@ -1545,6 +1545,137 @@ describe("evaluateArticleQuality", () => {
     );
   });
 
+  // December 16: keyword checks made the model pack stock phrases into openings and sections.
+  const naturalLead =
+    "<p>資金繰りが苦しくなったら、支払いの予定を週ごとに書き出し、現金が足りなくなる週を先に見つけます。足りない額と時期が分かれば、取引銀行に返済の猶予を頼むか、売掛金の入金を早めるかを選べます。</p>";
+  const naturalSections = `
+    <h2>現金が足りなくなる週を見つける</h2>
+    <p>入金と支払いの予定を週ごとに一覧にします。売上の入金日と、仕入れや給与の支払日を同じ表に並べると、現金が底をつく週が見えてきます。その週より前に動けば、打てる手が増えます。</p>
+    <h2>返済の猶予を頼む前にそろえるもの</h2>
+    <p>取引銀行に返済の猶予を頼むときは、今後の入金の見通しと、返済を再開できる時期を説明します。資金繰りの表と、売上が戻る理由を書いたメモがあると、話が進みやすくなります。</p>
+    <h2>売掛金の入金を早める</h2>
+    <p>取引先に支払いを前倒ししてもらう交渉や、売掛金を売って現金に換える方法があります。どちらも取引先との関係に響くため、使う前に社内で話し合っておきます。</p>
+  `;
+
+  test("passes the opening check for a substantial intro without 結論, つまり or とは", () => {
+    const result = evaluateArticleQuality(`${naturalLead}${naturalSections}`);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({
+        id: "answer-first",
+        passed: true,
+        detail: "冒頭に導入文があり、背景説明の決まり文句から始まっていません。",
+      }),
+    );
+  });
+
+  test("still fails the opening check when the article starts with a heading and has no answer wording", () => {
+    const result = evaluateArticleQuality(naturalSections);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "answer-first", passed: false }),
+    );
+    expect(result.improvements.join(" ")).toContain(
+      "最初の見出しの前に、読者の疑問に答える導入文が見当たりません",
+    );
+    expect(result.improvements.join(" ")).toContain("「結論」「つまり」などの決まった語を入れる必要はありません");
+  });
+
+  test("does not pass the opening check through a short intro or one that opens with background boilerplate", () => {
+    const shortLead = evaluateArticleQuality(
+      `<p>資金繰りが苦しいときの打ち手をまとめます。</p>${naturalSections}`,
+    );
+    const backgroundLead = evaluateArticleQuality(
+      `<p>近年、資金繰りに悩む中小企業が増えています。売上が落ちた月や大きな支払いが重なった月には、手元の現金が足りなくなることがあります。打てる手は、早く気づくほど増えます。</p>${naturalSections}`,
+    );
+
+    expect(shortLead.checks).toContainEqual(
+      expect.objectContaining({ id: "answer-first", passed: false }),
+    );
+    expect(backgroundLead.checks).toContainEqual(
+      expect.objectContaining({ id: "answer-first", passed: false }),
+    );
+    expect(backgroundLead.checks).toContainEqual(
+      expect.objectContaining({ id: "generic-opening-frame", passed: false }),
+    );
+  });
+
+  test("leaves boilerplate later in a substantial intro to the opening frame check", () => {
+    const result = evaluateArticleQuality(
+      `${naturalLead.replace("</p>", "本記事では、それぞれの進め方を解説します。</p>")}${naturalSections}`,
+    );
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "answer-first", passed: true }),
+    );
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "generic-opening-frame", passed: false }),
+    );
+  });
+
+  test("does not count a long enough section as thin for naming few kinds of detail", () => {
+    // No section names a number, a field example, a criterion, a risk, a cost or a source.
+    const result = evaluateArticleQuality(`${naturalLead}${naturalSections}`);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "section-specificity", passed: true }),
+    );
+  });
+
+  test("does not count an H2 as thin when its text is in the H3 sections right below it", () => {
+    const result = evaluateArticleQuality(`
+      ${naturalLead}
+      <h2>現金が足りなくなる前に打てる手</h2>
+      <h3>返済の猶予を頼む</h3>
+      <p>取引銀行への相談は、現金が足りなくなる2週間前までに始めます。返済を再開できる時期と、売上が戻る理由を説明できるように、資金繰りの表を用意しておきます。</p>
+      <h3>売掛金の入金を早める</h3>
+      <p>取引先に支払いの前倒しを相談するか、売掛金を売って現金に換えます。売掛金を売る場合は手数料がかかるため、借入れで足りないかを先に考え、費用を比べてから決めます。</p>
+      <h2>どの手を先に使うか</h2>
+      <h3>返済の猶予を先に頼む場合</h3>
+      <p>借入れの返済が重い場合は、銀行への相談を先にします。猶予を受けている間は新しい借入れが難しくなることがあるため、2つの手を同時に進めるかを先に決めます。</p>
+      <h3>入金を早める手を先に使う場合</h3>
+      <p>足りない額が少なく、期間も1か月ほどで済む場合は、入金を早める手で間に合うことがあります。取引先との関係に響かないかを社内で話し合ってから進めます。</p>
+    `);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "section-specificity", passed: true }),
+    );
+  });
+
+  test("still counts short H3 sections under an H2 that has no text of its own", () => {
+    const result = evaluateArticleQuality(`
+      ${naturalLead}
+      <h2>現金が足りなくなる前に打てる手</h2>
+      <h3>返済の猶予を頼む</h3>
+      <p>銀行に頼みます。</p>
+      <h3>売掛金の入金を早める</h3>
+      <p>取引先に頼みます。</p>
+      <h2>返済の猶予を頼む前にそろえるもの</h2>
+      <p>取引銀行に返済の猶予を頼むときは、今後の入金の見通しと、返済を再開できる時期を説明します。資金繰りの表と、売上が戻る理由を書いたメモがあると、話が進みやすくなります。</p>
+    `);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "section-specificity", passed: false }),
+    );
+    expect(result.improvements.join(" ")).toContain("薄いセクションが多くあります（例: 現金が足りなくなる前に打てる手、返済の猶予を頼む、売掛金の入金を早める）");
+    expect(result.improvements.join(" ")).toContain("本文が短い見出しには、その見出しで読者が知りたい説明や具体例を書き足してください");
+  });
+
+  test("points verbose predicates to a short predicate that fits, without stock verbs", () => {
+    const result = evaluateArticleQuality(`
+      ${naturalLead}
+      <p>返済の猶予は、取引銀行に相談することができます。売掛金は、売却することが可能です。</p>
+      ${naturalSections}
+    `);
+    const detail = result.checks.find((check) => check.id === "verbose-ai-phrasing")?.detail ?? "";
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "verbose-ai-phrasing", passed: false }),
+    );
+    expect(detail).toContain("「〜することができます」を「〜できます」とするように、文に合った短い述語に直す");
+    expect(detail).not.toMatch(/確認します|分けます|判断します/);
+  });
+
   test("penalizes mechanical headings even when the body has structure", () => {
     const result = evaluateArticleQuality(`
       <h2>重要なポイント</h2>

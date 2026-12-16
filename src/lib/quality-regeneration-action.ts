@@ -43,7 +43,7 @@ export function qualityRegenerationAction(checkId: string) {
   }
 
   if (checkId === "answer-first") {
-    return "冒頭400字以内で、結論、定義、読者が最初に判断すべきことを先に示す。";
+    return "最初の見出しの前に、読者がまず知りたい答えや最初に判断することを2〜3文の導入として書き、背景説明や前置きから始めない。";
   }
 
   if (checkId === "generic-opening-frame") {
@@ -63,7 +63,7 @@ export function qualityRegenerationAction(checkId: string) {
   }
 
   if (checkId === "verbose-ai-phrasing") {
-    return "することができます、することが可能です等の冗長な述語を、確認します、分けます、できます等の短い動詞に直し、主語と判断を明確にする。";
+    return "することができます、することが可能です等の冗長な述語を、「〜できます」のように文に合った短い述語に直し、主語と判断を明確にする。";
   }
 
   if (checkId === "repeated-expression") {
@@ -119,7 +119,7 @@ export function qualityRegenerationAction(checkId: string) {
   }
 
   if (checkId === "section-specificity") {
-    return "薄いH2/H3に、数字、現場例、判断基準、失敗/注意点、体制・費用・期間、条件のうち2つ以上を足す。";
+    return "本文が短いH2/H3に、その見出しで読者が知りたい説明や具体例を、自然な文で書き足す。";
   }
 
   if (checkId === "structured-elements") {

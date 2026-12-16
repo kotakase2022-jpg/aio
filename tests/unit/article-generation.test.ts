@@ -547,6 +547,28 @@ describe("generateAioArticle", () => {
     expect(input.payload.form.wordCount).toBe(5000);
   });
 
+  test("asks for plain predicates without a list of stock verbs", async () => {
+    const { createStructuredResponse } = await import("@/lib/server/openai");
+    const { generateAioArticle } = await import("@/lib/server/article-generation");
+    vi.mocked(createStructuredResponse).mockResolvedValueOnce(sampleArticleResult);
+
+    await generateAioArticle({
+      form: sampleFormPayload,
+      fetchedReferences: [],
+      fetchedCompetitors: [],
+      competitorResearch: null,
+    });
+
+    const call = vi.mocked(createStructuredResponse).mock.calls.at(-1)?.[0];
+
+    // December 16: the listed verbs came back as stock phrases such as 分けます in every section.
+    expect(call?.instructions).toContain(
+      "Avoid verbose AI-like predicates such as することができます, することが可能です, 可能となります",
+    );
+    expect(call?.instructions).toContain("Write the plain predicate that fits each sentence instead.");
+    expect(call?.instructions).not.toMatch(/確認します|分けます|判断します|減らせます/);
+  });
+
   test("caps self-evaluation when the generated body looks generic", async () => {
     const { createStructuredResponse } = await import("@/lib/server/openai");
     const { generateAioArticle } = await import("@/lib/server/article-generation");

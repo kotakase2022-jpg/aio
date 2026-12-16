@@ -84,7 +84,7 @@ export function qualityCheckEditGuidance(checkId: string) {
   }
 
   if (checkId === "answer-first") {
-    return "修正先: 本文HTML。冒頭420字以内に、結論、定義、読者が最初に判断すべきことを先に置きます。";
+    return "修正先: 本文HTML。最初の見出しの前に、読者がまず知りたい答えや最初に判断することを2〜3文で書きます。「結論」「つまり」などの決まった語は要りません。";
   }
 
   if (checkId === "definition") {
@@ -96,7 +96,7 @@ export function qualityCheckEditGuidance(checkId: string) {
   }
 
   if (checkId === "section-specificity") {
-    return "修正先: 本文HTML。薄いH2/H3に、数字、現場例、判断基準、失敗例、費用、期間、条件のうち2つ以上を足します。";
+    return "修正先: 本文HTML。本文が短いH2/H3に、その見出しで読者が知りたい説明や具体例を書き足します。";
   }
 
   if (checkId === "concrete-detail") {
@@ -152,7 +152,7 @@ export function qualityCheckEditGuidance(checkId: string) {
   }
 
   if (checkId === "verbose-ai-phrasing") {
-    return "修正先: 本文HTML。「することができます」型の冗長な述語を、「確認します」「分けます」「できます」など短く具体的な動詞に置き換えます。";
+    return "修正先: 本文HTML。「することができます」型の冗長な述語を、「〜できます」のように文に合った短い述語に直します。";
   }
 
   if (checkId === "repeated-expression") {
