@@ -20,7 +20,7 @@
 - 2026-12-15: Aizawa answered, relayed by the owner in chat: the changes are fine, proceed as they are. So competitor articles stay out of 参考資料・出典, and each source keeps 参照ページ (they did not ask for the URL). On the Japanese quality, they will first check how much it improved after the release. If needed, they will consider a model change under the same conditions, or an AI pass after generation that fixes only unnatural expressions. The owner then asked for the release without a further approval.
 - 2026-12-15 15:46 JST: PR #63 released (`dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv`, section 2): table styles, the 参考資料・出典 block, the FAQ order and the writing rules for pasting into WordPress.
 - 2026-12-15: dependency audit, a task separate from the customer work. PR kotakase2022-jpg/aio#66 (branch `claude/dec15-dependency-audit`) updates the dev-only packages within their ranges and leaves the production cheerio chain as it is (section 6). Not merged: the merge is the owner's call. No release is needed, because only dev-only packages change.
-- Last updated: 2026-12-16 21:55 JST (Claude Code, local Windows session, worktree `.claude/worktrees/eager-morse-dcf9ae`: the CodeRabbit result of PR #66)
+- Last updated: 2026-12-16 22:10 JST (Claude Code, local Windows session, worktree `.claude/worktrees/eager-morse-dcf9ae`: the CodeRabbit result of PR #66)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -356,8 +356,9 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     - Merged at 15:44 JST on 12/15 without a CodeRabbit review of `44ea0dd` and `42524d4`: the owner asked to release without waiting for its hourly limit. CI PASS on `42524d4`; no review thread was open, and Codex left no comment on those commits.
 - PR kotakase2022-jpg/aio#66 (dependency audit): CodeRabbit reviewed `d255f13` (the range `2e6eaad..d255f13`) and had no actionable comments.
   - When the PR opened at 16:38 JST on 12/15, CodeRabbit had used up its free reviews. It was asked again with `@coderabbitai review` at 21:48 JST, and the review finished at 21:51 JST.
-  - `.coderabbit.yaml` excludes `package-lock.json`, so the review read `AI_HANDOFF.md` only.
+  - `package-lock.json` was not reviewed. The review summary lists it as ignored by the path filter `!**/package-lock.json`. That filter is not in `.coderabbit.yaml`, so it is a default of CodeRabbit. The review read `AI_HANDOFF.md` only.
   - The Codex review of `0351475` (16:39 JST) had no findings.
+  - CodeRabbit review of `e27b9e1` (12/16 22:00 JST): 1 Minor finding. This record had said that `.coderabbit.yaml` excludes `package-lock.json`, which was wrong. Fixed in the next commit (the item above).
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
