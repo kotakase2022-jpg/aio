@@ -7,7 +7,7 @@
   - Send Aizawa the evening reply. It is drafted outside this repository and has not been sent.
   - After the site side lifts its server's overseas REST restriction and exposes コラム to the REST API, retest 「投稿先」 and a draft post to コラム (section 3e).
   - Clean up own test records, with approval.
-  - Dependency audit PR kotakase2022-jpg/aio#66 (section 6): the owner decides on the merge. It changes dev-only packages, so no release is needed for it.
+  - Dependency audit PR kotakase2022-jpg/aio#66 (section 6): CI PASS, and CodeRabbit reviewed `d255f13` with no actionable comments (section 7). The owner decides on the merge. It changes dev-only packages, so no release is needed for it.
   - The session handoff of 2026-11-24 (`docs/session-handoff-2026-11-24.md`) is completed.
 - Loop: 10
 - Loop number inferred from: Loop 9 (Codex, 11/13) handed off to Claude Code; this is the first Claude record after it, for Aizawa's 11/16 re-verification items ② and ③.
@@ -19,8 +19,8 @@
 - 2026-12-15: on the owner's instruction, the answers to the 12/14 request were posted as comments on Aizawa's request document, one per item and one with the questions for them (section 3f). The document lets us comment only.
 - 2026-12-15: Aizawa answered, relayed by the owner in chat: the changes are fine, proceed as they are. So competitor articles stay out of 参考資料・出典, and each source keeps 参照ページ (they did not ask for the URL). On the Japanese quality, they will first check how much it improved after the release. If needed, they will consider a model change under the same conditions, or an AI pass after generation that fixes only unnatural expressions. The owner then asked for the release without a further approval.
 - 2026-12-15 15:46 JST: PR #63 released (`dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv`, section 2): table styles, the 参考資料・出典 block, the FAQ order and the writing rules for pasting into WordPress.
-- 2026-12-15: dependency audit, a task separate from the customer work. PR kotakase2022-jpg/aio#66 (branch `claude/dec15-dependency-audit`) updates the dev-only packages within their ranges and leaves the production cheerio chain as it is (section 6). Not merged and not released: both are the owner's call.
-- Last updated: 2026-12-15 16:40 JST (Claude Code, local Windows session, worktree `.claude/worktrees/eager-morse-dcf9ae`, dependency audit)
+- 2026-12-15: dependency audit, a task separate from the customer work. PR kotakase2022-jpg/aio#66 (branch `claude/dec15-dependency-audit`) updates the dev-only packages within their ranges and leaves the production cheerio chain as it is (section 6). Not merged: the merge is the owner's call. No release is needed, because only dev-only packages change.
+- Last updated: 2026-12-16 21:55 JST (Claude Code, local Windows session, worktree `.claude/worktrees/eager-morse-dcf9ae`: the CodeRabbit result of PR #66)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -354,7 +354,10 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
       - Outside the diff: `generic-phrases` and `verbose-ai-phrasing` counted source titles in the block (3 titles with 一般的に failed the check). They now skip the block.
     - Found while checking the same code after `44ea0dd`: a list number written before a label (1. 中小企業庁「…」) became part of the publisher. Fixed in the next commit, with a test that fails on the previous code.
     - Merged at 15:44 JST on 12/15 without a CodeRabbit review of `44ea0dd` and `42524d4`: the owner asked to release without waiting for its hourly limit. CI PASS on `42524d4`; no review thread was open, and Codex left no comment on those commits.
-- PR kotakase2022-jpg/aio#66 (dependency audit): when it opened at 16:38 JST, CodeRabbit had used up its free reviews (the next one about 33 minutes later) and did not review it. Request `@coderabbitai review` after the limit resets, then answer its findings on the PR. A Codex review of `0351475` was running at that time.
+- PR kotakase2022-jpg/aio#66 (dependency audit): CodeRabbit reviewed `d255f13` (the range `2e6eaad..d255f13`) and had no actionable comments.
+  - When the PR opened at 16:38 JST on 12/15, CodeRabbit had used up its free reviews. It was asked again with `@coderabbitai review` at 21:48 JST, and the review finished at 21:51 JST.
+  - `.coderabbit.yaml` excludes `package-lock.json`, so the review read `AI_HANDOFF.md` only.
+  - The Codex review of `0351475` (16:39 JST) had no findings.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -406,6 +409,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - `npm run quality` PASS in one run on the updated lockfile: typecheck, lint and integrity (67 files); 61 files and 715 tests; contract 15; coverage S/B/F/L 89.24/80.65/93.43/89.91% (the same as the final tree of PR #63); E2E 91/91; build.
   - `npm audit`: 1 critical and 11 moderate before, 4 moderate after (the cheerio chain). `npm audit --omit=dev`: 4 moderate before and after. Every changed lockfile entry is `dev: true`.
   - The css-what override check (section 6) ran in a copy outside the repository. There `openai-live-artifacts` failed once only because the copy sat inside the OS temp folder, which that helper accepts as an artifact folder. With TEMP pointed elsewhere, all 715 tests passed.
+  - CI on the PR head `d255f13` PASS (typecheck, lint, tests, E2E, build).
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
