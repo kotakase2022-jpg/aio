@@ -3,7 +3,7 @@
 ## 0. Current Loop Phase
 - Current owner: Claude Code
 - Next owner: User / Codex. Remaining:
-  - 2026-12-14 request (section 3f): PR #63 was released on 2026-12-15 at 15:46 JST (section 2). On the owner's instruction, the release notice was posted at 16:09 JST as a comment on Aizawa's request document. It asks Aizawa to generate a few articles, paste the whole-article HTML into a カスタムHTML block, check the draft preview, and report whether their edits went down. Wait for that result.
+  - 2026-12-16 report (section 3g): Aizawa checked PR #63 and still finds the generated Japanese unnatural. The branch `claude/dec16-natural-score` stops two checks from deducting for missing keywords and removes the verb examples from the prompt. The owner decides on its merge and release, on a switch of the production model to gpt-6.3-astra, and on any message to Aizawa. Nothing has been sent to Aizawa about the 12/16 report.
   - Send Aizawa the evening reply. It is drafted outside this repository and has not been sent.
   - After the site side lifts its server's overseas REST restriction and exposes コラム to the REST API, retest 「投稿先」 and a draft post to コラム (section 3e).
   - Clean up own test records, with approval.
@@ -18,7 +18,8 @@
 - 2026-12-15: on the owner's instruction, the answers to the 12/14 request were posted as comments on Aizawa's request document, one per item and one with the questions for them (section 3f). The document lets us comment only.
 - 2026-12-15: Aizawa answered, relayed by the owner in chat: the changes are fine, proceed as they are. So competitor articles stay out of 参考資料・出典, and each source keeps 参照ページ (they did not ask for the URL). On the Japanese quality, they will first check how much it improved after the release. If needed, they will consider a model change under the same conditions, or an AI pass after generation that fixes only unnatural expressions. The owner then asked for the release without a further approval.
 - 2026-12-15 15:46 JST: PR #63 released (`dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv`, section 2): table styles, the 参考資料・出典 block, the FAQ order and the writing rules for pasting into WordPress.
-- Last updated: 2026-12-15 16:00 JST (Claude Code, local Windows session, worktree `.claude/worktrees/aizawa-dec14-paste-format`)
+- 2026-12-16: Aizawa reported that the generated Japanese still reads unnaturally (section 3g). A local trial of gpt-6.3-astra with the current prompt wrote no 「〜とは〜を指します」 opening but scored 68 on every run, held down by the keyword checks. The branch `claude/dec16-natural-score` changes those two checks and the prompt's verb examples. Not merged and not released.
+- Last updated: 2026-12-16 22:20 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec16-natural-score`: the 12/16 scoring change)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -226,6 +227,57 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - Not in Phase 1: the expressions that Aizawa's team registers themselves (Phase 2 in the unsent reply draft; the posted answers do not promise it), and removing a source from the list in the editor.
 - Item 3 (model and proofreading): no change. Aizawa will check the released Phase 1 first, then decide whether to compare models under the same conditions or add an AI proofreading pass after generation. The comment said the pass adds cost and time per article (about tens of yen).
 
+## 3g. Aizawa 12/16: the Japanese still reads unnaturally (branch `claude/dec16-natural-score`)
+- Report, 12/16: after PR #63, Aizawa still finds the generated Japanese unnatural. Their Google document (their own, not copied here) has 7 before/after screenshot pairs. They deleted the opening 「〜とは〜を指します」 definition sentence and rewrote stock expressions such as 分ける.
+- Cause (inferred from the code and the trial below): the prompt and the scoring both set keyword quotas, and the model packs stock phrases to meet them.
+  - The prompt asks for a 「〜とは〜を指します」 definition in the first paragraph and for at least two concrete signals in every H2/H3 (`src/lib/server/article-generation.ts`, the instructions after 「Preserve scope independently」).
+  - `answer-first` passed only when the first 420 characters held 結論, つまり, とは or similar. `section-specificity` counted a section as thin when it was shorter than 70 characters or held fewer than 2 of 6 keyword families (numbers, field words, criteria, risks, cost/time/owner, sources).
+  - When these checks failed, 「改善して再生成」 asked the model to add those keyword families again.
+- Trial on 12/16 by the previous session, local only, nothing written to production: the stored inputs of three production jobs were generated again with gpt-6.3-astra and the current prompt.
+
+  | Job | Stored score (gpt-5.5) | gpt-6.3-astra | Body time | Cost | Body characters, 5.5 → 6.3 (target 4,000) |
+  |---|---|---|---|---|---|
+  | ① 12/16 15:24 `0f893396-…` (the article Aizawa flagged) | 80 | 68 / 68 (2 runs) | 104 / 105 s | $0.31 / $0.39 | 3,524 → 4,519 / 4,564 |
+  | ② 12/16 14:33 `20cf9b79-…` | 82 | 68 | 99 s | $0.45 | 3,705 → 4,237 |
+  | ③ 12/15 16:20 `29054fe5-…` (Aizawa's third try) | 62 | 68 | 106 s | $0.45 | 3,555 → 4,767 |
+
+  - About $1.6 in total. gpt-5.5 opened all three with 「〜とは〜を指します」 and used the expressions Aizawa rewrote. gpt-6.3-astra never opened that way, and those expression types did not appear in its three articles.
+  - gpt-6.3-astra scored 68 every time because of the keyword checks: `answer-first`, `section-specificity`, competitor reflection, and either the たとえば frequency or source copying.
+  - 確認 is frequent with both models: 15–24 times per article with gpt-5.5, 17–25 with gpt-6.3-astra.
+  - Where the input fixed the title (② and ③), gpt-6.3-astra kept it. The 要点 list, which the tool appends only when the body has no list, was appended to ② and ③ of gpt-5.5; gpt-6.3-astra wrote its own lists.
+- Switching the production model is the owner's decision (not done):
+  - The model is the Production env var `OPENAI_TEXT_MODEL` (`getTextModel()`, default gpt-5.5). Its current value was not read. A switch sets it to `gpt-6.3-astra` and redeploys; reverting sets it back and redeploys, or promotes the previous deployment.
+  - The app sends neither `reasoning` nor `temperature` (`src/lib/server/openai.ts`). gpt-6.3-astra accepts no temperature, no top_p and no effort `none`, so only the name changes; the trial ran that way.
+  - Price per 1M tokens (OpenAI docs, 12/16): gpt-6.3-astra input $8, cached $0.40, output $40; gpt-5.5 $5, $0.50, $30. About 1.3–1.6 times the cost per article.
+  - Time: the three production jobs took 208, 211 and 213 s from start to completion, with 2 images; the limit is Vercel's 300 s. The body time of gpt-5.5 alone is not recorded, so the headroom with gpt-6.3-astra is unknown. Watch the first jobs after a switch.
+  - gpt-6.3-astra bodies were 6–19% longer than the target.
+- Change on the branch (the owner asked for this PR on 12/16; merge and release are separate decisions):
+  - `answer-first` (label and id unchanged): it still passes on that wording, and now also passes when the intro before the first H2/H3 has at least 80 visible characters and its first sentence holds none of the phrases of `generic-opening-frame` (近年, 本記事では, 一般的に and others). Without any H2/H3, the first 420 characters are the intro. Boilerplate later in the intro is left to `generic-opening-frame`, so it costs one check, not two.
+  - `section-specificity`: a section is thin only when its text is shorter than 70 characters; the kind of detail is no longer counted (`sectionEvidencePatterns` removed). A section runs to the next heading of the same or a higher level, so an H2 that goes straight into its H3s holds their text. Short H3s still count, and one thin section is still allowed when there are two or more.
+  - The prompt no longer lists example verbs (確認します, 分けます, 判断します, 減らせます, できます); avoiding することができます, することが可能です and 可能となります stays.
+  - The detail, the edit guidance and the 「改善して再生成」 instruction of both checks ask for an intro or more explanation, not for keyword families. The same verb examples were removed from the `verbose-ai-phrasing` detail, guidance and regeneration instruction, because the regeneration instruction goes to the model.
+  - Stored articles keep their stored score. The screen recomputes the checks on every view, so articles generated before show the new results when opened.
+- Scores of the stored articles before and after, with the local scoring harness (body only, no FAQ or source block, no source URLs, so the source checks fail; not the screen score):
+
+  | Article | Model | Before | After | Change |
+  |---|---|---|---|---|
+  | ① | gpt-5.5 | 80 | 80 | none |
+  | ① | gpt-6.3-astra run 1 | 60 | 76 | `answer-first` and `section-specificity` pass |
+  | ① | gpt-6.3-astra run 2 | 60 | 76 | the same |
+  | ② | gpt-5.5 | 66 | 66 | none |
+  | ② | gpt-6.3-astra | 52 | 68 | the same as run 1 of ① |
+  | ③ | gpt-5.5 | 62 | 70 | `section-specificity` passes |
+  | ③ | gpt-6.3-astra | 68 | 84 | `answer-first` and `section-specificity` pass |
+
+  - No check newly failed. The gpt-5.5 articles pass `answer-first` on the wording (their 「とは」 opening); the gpt-6.3-astra articles pass on the intro (238–291 visible characters before the first heading). The harness and the customer data stay outside this repository.
+- Not in this change (next candidates, each needs the owner's approval):
+  1. The prompt's 「〜とは〜を指します」 definition in the first paragraph and the per-section quotas. They are the direct cause of the opening Aizawa deleted.
+  2. The `definition` check (looks for とは and 指します), together with 1.
+  3. The 要点 list appended when the body has no list (`ensureGeneratedBodyStructure`). In a regeneration instruction on 12/15 (job `c52488d9-…`), Aizawa asked that the summary not be repeated.
+  4. The overuse of 確認 (both models).
+  5. A proofreading pass after generation (suggested on 12/16; it adds cost and time).
+  6. The longer bodies of gpt-6.3-astra.
+
 ## 4. Files Changed
 - `src/lib/server/generation-jobs.ts`, `src/lib/server/article-generation-job-runner.ts`, `src/lib/server/drafts.ts`, `src/types/aio.ts`
 - `src/app/api/generation-logs/route.ts`, `src/app/api/generation-jobs/[id]/route.ts`, `src/app/api/save-draft/route.ts`, `src/app/api/approve-draft/route.ts`
@@ -242,6 +294,10 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Code: `src/lib/wordpress-rejection-hints.ts` (new), `src/lib/server/wordpress.ts`, `src/components/aio/article-generator-app.tsx`.
   - Tests: `tests/integration/wordpress-post-destination.integration.test.ts`, `tests/integration/wordpress.integration.test.ts`, `tests/e2e/aio-workflow.spec.ts`.
   - Docs: this file, `docs/aizawa-nov24-wordpress-destination.md`.
+- 12/16 branch `claude/dec16-natural-score`:
+  - Code: `src/lib/article-quality.ts`, `src/lib/quality-edit-guidance.ts`, `src/lib/quality-regeneration-action.ts`, `src/lib/server/article-generation.ts`.
+  - Tests: `tests/unit/article-quality.test.ts`, `tests/unit/article-generation.test.ts`, `tests/unit/quality-edit-guidance.test.ts`, `tests/unit/quality-regeneration-action-coverage.test.ts`, `tests/e2e/aio-workflow.spec.ts`.
+  - Docs: this file.
 
 ## 5. Current Status
 - Local quality gate: see section 9 (all steps run in this session on 2026-11-16).
@@ -252,6 +308,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - Production changes made from this session: `aio-store` v6 → v7; the app release `dpl_4vhEWVZSwNqnF3eeF3XKjPM4k55m`; one unchanged save of the team's own 11/13 article; one synthetic article (one paid generation) with its own edit save, later saved once more unchanged by the post-release check. No WordPress post. No customer article changed. No message to Aizawa (draft only).
 - 2026-11-24: PR #58 and PR #59 are released (section 2). The local session that released PR #59 changed production only by that app release: no WordPress post, no production DB query, no message to Aizawa (the reply is a draft).
 - 2026-12-15: PR #63 is released (section 2). The session changed production only by that app release: no paid generation, no WordPress post, no production DB query. Its only messages to Aizawa were comments on their request document, posted on the owner's instruction: the 7 answers before the release, and the release notice at 16:09 JST (section 0).
+- 2026-12-16: the branch `claude/dec16-natural-score` is not merged and not released. The session that made it changed nothing on production: no paid generation, no env var change, no production DB query, no WordPress post, no message to Aizawa. The scores before and after (section 3g) come from local copies of the stored articles, kept outside this repository.
 
 ## 6. Known Issues
 - Gateway window: resolved by `aio-store` v6 (`list_job_page`), confirmed in use on 11/17.
@@ -277,6 +334,11 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - The quality check id `repetitive-necessity-phrasing` is renamed `repeated-expression`. Stored drafts do not keep check ids (the UI recomputes them), so nothing needs migrating.
   - The source-name hint matches the listed sources only. A name of an unlisted competitor in the body is not found.
   - The editor cannot remove a source from 参考資料・出典. Before 12/14 the list could not be changed at all.
+- 12/16 branch (section 3g):
+  - `answer-first` is easier to pass: an intro of 80 or more visible characters before the first heading passes unless its first sentence holds a generic opening phrase. Whether the intro answers the reader is not judged.
+  - `section-specificity` no longer looks at the kind of detail, so a long section without substance passes it. Other checks still look at the wording, for example `generic-phrases` and `repeated-expression`.
+  - The prompt still asks for a 「〜とは〜を指します」 definition in the first paragraph and for concrete signals in every H2/H3. Out of scope (section 3g, item 1).
+  - On the workstation, under heavy load from other projects, two full runs had 5 s timeouts in integration tests that use the temp folder (`generation-logs-pagination`, `generation-job-runner`, `generation-job-completion`). They do not import the changed code. The third full run passed (section 9). Not changed.
 
 ## 7. CodeRabbit Review
 - PR kotakase2022-jpg/aio#50, review of `8344f5e`: 5 actionable comments.
@@ -341,6 +403,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
       - Outside the diff: `generic-phrases` and `verbose-ai-phrasing` counted source titles in the block (3 titles with 一般的に failed the check). They now skip the block.
     - Found while checking the same code after `44ea0dd`: a list number written before a label (1. 中小企業庁「…」) became part of the publisher. Fixed in the next commit, with a test that fails on the previous code.
     - Merged at 15:44 JST on 12/15 without a CodeRabbit review of `44ea0dd` and `42524d4`: the owner asked to release without waiting for its hourly limit. CI PASS on `42524d4`; no review thread was open, and Codex left no comment on those commits.
+- 12/16 branch `claude/dec16-natural-score`: CodeRabbit had not reviewed it when its PR was opened (12/16). Check the PR for its review and for the Codex review.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -388,11 +451,29 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - After the fixes for the CodeRabbit re-review of `7e5fcb1`, `npm run quality` PASS again in one run: 714 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
   - After the list-number fix, `npm run quality` PASS again in one run: 715 tests; contract 15; coverage 89.24/80.65/93.43/89.91%; E2E 91/91; build.
   - CI on the PR head `42524d4` PASS (typecheck, lint, tests, E2E, build). Production checks after the release are in section 2.
+- 12/16 (branch `claude/dec16-natural-score`), local Windows session, with the project config:
+  - Before the changes, `2e6eaad` has 715 tests.
+  - Final tree: `npm run quality` PASS in one run:
+    - typecheck, lint and integrity (67 files);
+    - 61 files and 726 tests (715 and 11 new); contract 15;
+    - coverage S/B/F/L 89.25/80.67/93.43/89.92%;
+    - E2E 91/91;
+    - build.
+  - That was the third full run of the same tree. The first two failed only in integration tests that use the temp folder and do not import the changed code: 1 test, then 6 (5 s timeouts, and one `ENOTEMPTY` while removing the temp folder). Other projects' dev servers and test runs were loading the workstation then. Run alone, `generation-logs-pagination` failed once (2 tests) and then passed twice. No test was changed for this.
+  - 10 of the 11 new unit tests fail on the previous code (the source files of `2e6eaad` swapped in, then restored). The 11th (a short intro, or one that opens with 近年) passes on both: it guards the edge of the new rule.
+  - The E2E flow 「editing the title to a generic label updates the quality checklist」 reads the texts of `answer-first` and `section-specificity`. Its expectations were updated to the new texts, not removed.
+  - Scores before and after: section 3g.
+  - Not run: a paid generation with the new prompt.
 - Details and the list of new E2E flows: `docs/aizawa-nov16-followup.md` §検証 and §「11/17 厳密な自己検証」; for 11/24 `docs/aizawa-nov24-wordpress-destination.md` §検証.
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
 ## 10. Next Recommended Action
-0. 12/14 (section 3f): PR #63 is released (12/15 15:46 JST, section 2). Aizawa was told at 16:09 JST, by a comment on their request document posted on the owner's instruction. Next is Aizawa's result from a few new articles: whether their edits went down. No WordPress test site is available, so the paste into a real editor is left to Aizawa's draft preview. If the Japanese still reads unnaturally, Aizawa decides between a model comparison under the same conditions and an AI proofreading pass (section 3f, item 3).
+0. 12/16 (section 3g): Aizawa checked PR #63 (released 12/15) and still finds the Japanese unnatural. The owner decides, each on its own:
+   - the merge and release of the branch `claude/dec16-natural-score` (its PR);
+   - a switch of the production model to gpt-6.3-astra (`OPENAI_TEXT_MODEL`, then a redeploy; section 3g);
+   - what to tell Aizawa, and when. Nothing has been sent about the 12/16 report.
+
+   The next candidates are listed at the end of section 3g. The first is the prompt's 「〜とは〜を指します」 opening and its per-section quotas. The dependency audit PR kotakase2022-jpg/aio#66 is also open for the owner's merge decision. Both PRs edit this file, so the one merged second needs this file merged by hand.
 1. Send Aizawa the evening reply. It was given to the owner outside this repository and has not been sent. It withdraws the 投稿 check from Aizawa and asks the site side for two changes (section 3e). Current production: `dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv` (PR #63); rollback `dpl_BgQns9d74GwbtDGfyRzF14eYeomX` (PR #61).
 2. After the site side reports the changes, and the developer's check of 投稿 drafts (no leftover test article, or what was found), Aizawa (or the owner):
    - saves the connection again;
@@ -435,5 +516,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Print only the time, path and status. `--query` with a path matched nothing, so filter locally.
   - The WordPress routes return the site's own status code.
 - WebFetch on the Windows workstation goes out through the owner's line in Japan (ipinfo: JP), so it is not an overseas vantage point.
-- Extra git worktrees get no husky hooks (`core.hooksPath` is the relative `.husky/_`, which `npm ci` did not create there). Run the hook commands by hand before committing and pushing.
+- Husky hooks in extra git worktrees:
+  - Where `core.hooksPath` is the relative `.husky/_`, which `npm ci` did not create in the worktree, they get no hooks. Run the hook commands by hand before committing and pushing.
+  - On the Windows workstation (checked 12/16), `core.hooksPath` is the absolute `C:\Dev\repos\AIO\.husky\_`, so extra worktrees run the hooks: `hook:pre-commit` (lint, integrity) and `hook:pre-push` (lint, typecheck, integrity, tests, contract).
 - `npm run test:integrity` misreads a test whose body (comments included) has an odd number of apostrophes and reports "does not appear to contain an assertion"; avoid `'` in comments inside tests. A regex literal with an odd number of `"` (for example `/ style="[^"]*"/g`) has the same effect; build it with `new RegExp(...)` instead.

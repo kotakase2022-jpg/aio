@@ -40,6 +40,19 @@ describe("qualityCheckEditGuidance", () => {
     }
   });
 
+  it("asks editors for an intro and fuller sections, not for keyword quotas or stock verbs", () => {
+    const answerFirst = qualityCheckEditGuidance("answer-first");
+    const sections = qualityCheckEditGuidance("section-specificity");
+    const verbose = qualityCheckEditGuidance("verbose-ai-phrasing");
+
+    expect(answerFirst).toContain("最初の見出しの前に、読者がまず知りたい答えや最初に判断することを2〜3文で書きます");
+    expect(answerFirst).toContain("「結論」「つまり」などの決まった語は要りません");
+    expect(sections).toContain("本文が短いH2/H3に、その見出しで読者が知りたい説明や具体例を書き足します");
+    expect(sections).not.toContain("2つ以上");
+    expect(verbose).toContain("「〜できます」のように文に合った短い述語に直します");
+    expect(verbose).not.toMatch(/確認します|分けます|判断します/);
+  });
+
   it("gives specific guidance for meta description checks", () => {
     const guidance = qualityCheckEditGuidance("meta-description-specificity");
 

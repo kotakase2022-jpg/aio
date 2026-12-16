@@ -748,9 +748,13 @@ test("editing the title to a generic label updates the quality checklist", async
   await expect(page.getByTestId("draft-body-html-textarea")).toBeVisible();
   await expect(page.getByTestId("draft-body-html-textarea")).toBeFocused();
   await page.getByTestId("draft-preview-tab").click();
+  // December 16: the opening and section checks ask for text, not for keywords.
   await expect(
     page.getByTestId("quality-check-failed").filter({ hasText: "冒頭の結論明示" }),
-  ).toContainText("冒頭420字以内に、結論、定義、読者が最初に判断すべきこと");
+  ).toContainText("最初の見出しの前に、読者の疑問に答える導入文が見当たりません");
+  await expect(
+    page.getByTestId("quality-check-failed").filter({ hasText: "冒頭の結論明示" }),
+  ).toContainText("修正先: 本文HTML。最初の見出しの前に、読者がまず知りたい答えや最初に判断することを2〜3文で書きます");
   await expect(
     page.getByTestId("quality-check-failed").filter({ hasText: "引用しやすい定義" }),
   ).toContainText("冒頭付近に「〇〇とは...」型の短い定義文");
@@ -759,7 +763,10 @@ test("editing the title to a generic label updates the quality checklist", async
   ).toContainText("判断軸、失敗例、比較観点");
   await expect(
     page.getByTestId("quality-check-failed").filter({ hasText: "各セクションの濃さ" }),
-  ).toContainText("数字、現場例、判断基準、失敗例、費用、期間、条件");
+  ).toContainText("薄いセクションが多くあります");
+  await expect(
+    page.getByTestId("quality-check-failed").filter({ hasText: "各セクションの濃さ" }),
+  ).toContainText("修正先: 本文HTML。本文が短いH2/H3に、その見出しで読者が知りたい説明や具体例を書き足します");
   await page.getByTestId("quality-improve-regenerate-button").click();
   await expect(page.getByTestId("article-regeneration-instruction")).toHaveValue(
     /タイトルが汎用的です/,
@@ -768,7 +775,10 @@ test("editing the title to a generic label updates the quality checklist", async
     /FAQ回答が一般論寄りです/,
   );
   await expect(page.getByTestId("article-regeneration-instruction")).toHaveValue(
-    /修正方針: 冒頭400字以内で、結論、定義、読者が最初に判断すべきこと/,
+    /修正方針: 最初の見出しの前に、読者がまず知りたい答えや最初に判断することを2〜3文の導入として書き/,
+  );
+  await expect(page.getByTestId("article-regeneration-instruction")).toHaveValue(
+    /修正方針: 本文が短いH2\/H3に、その見出しで読者が知りたい説明や具体例を、自然な文で書き足す/,
   );
   await expect(page.getByTestId("article-regeneration-instruction")).toHaveValue(
     /修正方針: 近年、一般的に、多くの場合、注目されています、わかりやすく解説/,
