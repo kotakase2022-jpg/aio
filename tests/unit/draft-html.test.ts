@@ -584,7 +584,19 @@ describe("draft HTML rendering", () => {
       body: "<section><p>導入の段落です。</p><h2>本題</h2><p>保持する本文です。</p><h2>この記事の執筆者</h2><p>Test Author</p><p>[old author image]</p></section>",
       removed: "[old author image]",
     },
-  ])("replaces an AI-written author section in $name and keeps the body", ({ body, removed }) => {
+    {
+      name: "a section that wraps the article, with text after it",
+      body: "<section><p>導入の段落です。</p><h2>本題</h2><p>保持する本文です。</p><h2>この記事の執筆者</h2><p>Test Author</p><p>[old author image]</p></section><p>お問い合わせはこちら</p>",
+      removed: "[old author image]",
+      kept: "<p>保持する本文です。</p></section><p>お問い合わせはこちら</p>",
+    },
+    {
+      name: "a section that wraps the article and begins with the author heading",
+      body: "<section><h2>この記事の執筆者</h2><p>Test Author</p><p>[old author image]</p><h2>本題</h2><p>保持する本文です。</p></section>",
+      removed: "[old author image]",
+      kept: "<h2>本題</h2><p>保持する本文です。</p></section>",
+    },
+  ])("replaces an AI-written author section in $name and keeps the body", ({ body, removed, kept }) => {
     const html = buildDraftArticleHtml(
       createSampleDraft({
         editedBodyHtml: body,
@@ -601,9 +613,33 @@ describe("draft HTML rendering", () => {
     );
 
     expect(html).toContain("保持する本文です。");
+    if (kept) {
+      expect(html).toContain(kept);
+    }
     expect(html).not.toContain(removed);
     expect(html).toContain('src="https://app.example.com/uploads/authors/test-author.png"');
     expect(html.match(/この記事の執筆者/g)).toHaveLength(2);
+  });
+
+  test("keeps the article around an author heading that has a section of its own", () => {
+    const html = buildDraftArticleHtml(
+      createSampleDraft({
+        editedBodyHtml:
+          "<section><p>保持する本文です。</p><section><h2>この記事の執筆者</h2></section><p>Test Author</p><p>Content Strategist</p></section>",
+        author: {
+          name: "Test Author",
+          title: "Content Strategist",
+          bio: "Writes practical B2B content operations guides.",
+          imageUrl: "/uploads/authors/test-author.png",
+        },
+      }),
+      {
+        imageUrlResolver: (url) => `https://app.example.com${url}`,
+      },
+    );
+
+    expect(html).toContain("<section><p>保持する本文です。</p>");
+    expect(html).toContain('src="https://app.example.com/uploads/authors/test-author.png"');
   });
 
   test("replaces a manual author profile section without removing nearby article sections", () => {

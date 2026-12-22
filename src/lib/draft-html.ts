@@ -333,7 +333,7 @@ function removeExistingAuthorProfileBlock(
   const escapedHeading = escapeRegExp(authorSectionHeading);
   const authorHeading = new RegExp(`<h[2-3][^>]*>\\s*${escapedHeading}\\s*<\\/h[2-3]>`, "i");
   const fromHeadingToNextSection = new RegExp(
-    `<h[2-3][^>]*>\\s*${escapedHeading}\\s*<\\/h[2-3]>[\\s\\S]*?(?=<h[1-3]\\b|<section\\b|$)`,
+    `<h[2-3][^>]*>\\s*${escapedHeading}\\s*<\\/h[2-3]>[\\s\\S]*?(?=<h[1-3]\\b|<\\/?section\\b|$)`,
     "i",
   );
   const section = findSectionOfHeading(html, authorHeading);
@@ -356,36 +356,39 @@ function removeExistingAuthorProfileBlock(
 }
 
 /**
- * The innermost section that holds the heading as its first heading, as indexes into html.
- * Sections closed before the heading (such as the 要点 list after the intro) are not it, and a
- * section with another heading first is a wrapper of the article, not the heading's own section.
+ * The innermost section still open at the heading, as indexes into html. Sections closed before the
+ * heading (such as the 要点 list after the intro) are not it, and child sections inside it are part of it.
+ * A section with another heading before the heading, or one of its level or higher after it, is a
+ * wrapper of the article, not the heading's own section: then there is none.
  */
 function findSectionOfHeading(html: string, heading: RegExp) {
   const match = heading.exec(html);
   if (!match) {
     return null;
   }
-
+  const level = Number(/^<h([1-6])/i.exec(match[0])?.[1] ?? 6);
+  const headingEnd = match.index + match[0].length;
   const sectionTag = /<(\/?)section\b[^>]*>/gi;
+
   const tagsBefore = [...html.slice(0, match.index).matchAll(sectionTag)];
   let depth = 0;
-  let start = -1;
-  for (let index = tagsBefore.length - 1; index >= 0; index -= 1) {
+  let opening: RegExpExecArray | RegExpMatchArray | undefined;
+  for (let index = tagsBefore.length - 1; index >= 0 && !opening; index -= 1) {
     const tag = tagsBefore[index];
     if (tag[1]) {
       depth += 1;
     } else if (depth > 0) {
       depth -= 1;
     } else {
-      start = tag.index ?? -1;
-      break;
+      opening = tag;
     }
   }
-  if (start < 0 || /<h[1-6]\b/i.test(html.slice(start, match.index))) {
+  if (!opening) {
     return null;
   }
+  const start = opening.index ?? 0;
 
-  sectionTag.lastIndex = match.index + match[0].length;
+  sectionTag.lastIndex = headingEnd;
   depth = 0;
   for (let tag = sectionTag.exec(html); tag; tag = sectionTag.exec(html)) {
     if (!tag[1]) {
@@ -393,6 +396,11 @@ function findSectionOfHeading(html: string, heading: RegExp) {
     } else if (depth > 0) {
       depth -= 1;
     } else {
+      const before = html.slice(start + opening[0].length, match.index);
+      const after = html.slice(headingEnd, tag.index);
+      if (/<h[1-6]\b/i.test(before) || new RegExp(`<h[1-${level}]\\b`, "i").test(after)) {
+        return null;
+      }
       return { start, end: tag.index + tag[0].length };
     }
   }

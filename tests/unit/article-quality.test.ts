@@ -2154,6 +2154,21 @@ describe("evaluateArticleQuality", () => {
     );
   });
 
+  test("does not read a definition in the H1 as a definition in the intro", () => {
+    const sections = `
+        <h2>資金調達とは、事業に必要なお金を集めることを指します</h2>
+        <p>借入、出資、補助金の三つから、返済の有無と時期で選びます。</p>
+        <h2>選ぶ前に決めること</h2>
+        <p>必要な額と時期を先に決めます。</p>
+      `;
+    const intro = "<p>必要な額と時期が決まれば、借入か出資か補助金かを選べます。</p>";
+    const angleOf = (html: string) =>
+      evaluateArticleQuality(html).checks.find((check) => check.id === "opening-heading-angle")?.passed;
+
+    expect(angleOf(`${intro}${sections}`)).toBe(true);
+    expect(angleOf(`<h1>資金調達とは？選び方</h1>${intro}${sections}`)).toBe(true);
+  });
+
   test("does not take the 要点 list for a list of a textbook article", () => {
     const keyTakeaways =
       '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>必要時期を先に決める</li><li>費用と返済条件で選ぶ</li></ul></section>';
