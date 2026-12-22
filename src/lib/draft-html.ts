@@ -331,8 +331,10 @@ function removeExistingAuthorProfileBlock(
   author: Required<Pick<AuthorInput, "name" | "title" | "bio" | "imageUrl">>,
 ) {
   const escapedHeading = escapeRegExp(authorSectionHeading);
+  // The section that holds the heading: no other section may open or close before the heading,
+  // so an earlier section (such as the 要点 list after the intro) and the body after it are kept.
   const sectionWithHeading = new RegExp(
-    `<section\\b[^>]*>[\\s\\S]*?<h[2-3][^>]*>\\s*${escapedHeading}\\s*<\\/h[2-3]>[\\s\\S]*?<\\/section>`,
+    `<section\\b[^>]*>(?:(?!<\\/?section\\b)[\\s\\S])*?<h[2-3][^>]*>\\s*${escapedHeading}\\s*<\\/h[2-3]>[\\s\\S]*?<\\/section>`,
     "i",
   );
   const fromHeadingToNextSection = new RegExp(

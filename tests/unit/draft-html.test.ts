@@ -546,6 +546,33 @@ describe("draft HTML rendering", () => {
     expect(html).toContain("Body continues under an h3 heading.");
   });
 
+  test("replaces an AI-written author section without removing the 要点 list and the body before it", () => {
+    const html = buildDraftArticleHtml(
+      createSampleDraft({
+        editedBodyHtml: [
+          "<p>導入の段落です。</p>",
+          '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>導入の要点</li></ul></section>',
+          "<h2>本題</h2><p>保持する本文です。</p>",
+          "<section><h2>この記事の執筆者</h2><p>Test Author</p><p>Content Strategist</p></section>",
+        ].join(""),
+        author: {
+          name: "Test Author",
+          title: "Content Strategist",
+          bio: "Writes practical B2B content operations guides.",
+          imageUrl: "/uploads/authors/test-author.png",
+        },
+      }),
+      {
+        imageUrlResolver: (url) => `https://app.example.com${url}`,
+      },
+    );
+
+    expect(html).toContain('<section class="aio-key-takeaways"><h2>要点</h2><ul><li>導入の要点</li></ul></section>');
+    expect(html).toContain("<h2>本題</h2><p>保持する本文です。</p>");
+    expect(html).toContain('src="https://app.example.com/uploads/authors/test-author.png"');
+    expect(html.match(/この記事の執筆者/g)).toHaveLength(2);
+  });
+
   test("replaces a manual author profile section without removing nearby article sections", () => {
     const html = buildDraftArticleHtml(
       createSampleDraft({

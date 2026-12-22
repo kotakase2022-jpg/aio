@@ -315,7 +315,8 @@ export function normalizeSelfEvaluationScore(score: number) {
 function placeKeyTakeaways(html: string, takeaways: string[], mode: KeyTakeawaysMode) {
   const body = html.trim();
   const items = takeaways.map((item) => item.trim()).filter(Boolean).slice(0, 5);
-  if (mode !== "on" || items.length === 0 || /\baio-key-takeaways\b/.test(body)) {
+  const shown = mode === "on" && items.length > 0;
+  if (!shown && !/\baio-key-takeaways\b/.test(body)) {
     return body;
   }
 
@@ -323,6 +324,12 @@ function placeKeyTakeaways(html: string, takeaways: string[], mode: KeyTakeaways
     .map((item) => `<li>${escapeHtml(item)}</li>`)
     .join("")}</ul></section>`;
   const $ = cheerio.load(body, null, false);
+  // A 要点 list the model wrote itself (for example one copied from an earlier version) is not kept
+  // where it was: the setting decides whether the list is shown and where.
+  $(".aio-key-takeaways").remove();
+  if (!shown) {
+    return $.root().html()?.trim() ?? body;
+  }
   const firstHeading = $("h2, h3").first();
   // Whether the first content of parent, other than blank text and comments, is child.
   const beginsWith = (parent: typeof firstHeading, child: typeof firstHeading) =>

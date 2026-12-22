@@ -1701,6 +1701,19 @@ describe("evaluateArticleQuality", () => {
     expect(result.improvements.join(" ")).toContain("本文が短い見出しには、その見出しで読者が知りたい説明や具体例を書き足してください");
   });
 
+  test("reads the intro of a body without H2/H3 the same with or without the 要点 list", () => {
+    const firstParagraph = "<p>資金繰りの相談先は、急ぎの度合いで選ぶと迷いません。</p>";
+    const rest =
+      "<p>今週の支払いに間に合わないなら取引銀行に、来月以降の不足なら公的な窓口に、試算表と入出金の予定表を持って相談します。</p>";
+    const keyTakeaways =
+      '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>急ぎなら取引銀行に相談する</li><li>試算表と予定表を持参する</li></ul></section>';
+    const answerFirstOf = (html: string) =>
+      evaluateArticleQuality(html).checks.find((check) => check.id === "answer-first")?.passed;
+
+    expect(answerFirstOf(`${firstParagraph}${rest}`)).toBe(true);
+    expect(answerFirstOf(`${firstParagraph}${keyTakeaways}${rest}`)).toBe(true);
+  });
+
   test("does not take the 要点 list after the intro for a section or a heading of the article", () => {
     const keyTakeaways =
       '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>現金が足りなくなる週を先に見つける</li><li>猶予を頼む前に資料をそろえる</li></ul></section>';

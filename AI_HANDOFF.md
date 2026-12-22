@@ -304,10 +304,11 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - The items were the model's `key_takeaways`, which the prompt did not describe as a summary of the conclusion.
 - Change on the branch (Aizawa's "on purpose" option):
   - New form setting 「導入文の直後の要点」 (`keyTakeawaysMode`: `none` | `on`, default `none`). It is sent with the form, saved in `inputPayload`, restored when a log is reopened and kept on regeneration. A form without it (older drafts and API callers) gets `none`.
-  - `on`: the tool always places the 要点 list right before the first H2/H3, i.e. right after the intro (after an H1 too). When the first section is wrapped in an element that begins with that heading, the list goes before the wrapper; an intro inside a wrapper stays before the list. Without any H2/H3 it goes after the first paragraph. At most 5 items, escaped. It is not added twice.
+  - `on`: the tool always places the 要点 list right before the first H2/H3, i.e. right after the intro (after an H1 too). When the first section is wrapped in an element that begins with that heading, the list goes before the wrapper; an intro inside a wrapper stays before the list. Without any H2/H3 it goes after the first paragraph. At most 5 items, escaped. A `aio-key-takeaways` block the model wrote itself is removed first, so the list appears once and in its place; with `none` such a block is removed too.
   - `none`: no 要点 list, whether or not the body has a list. An article without a list and with fewer than 3 question headings then fails `structured-elements`, as the check says.
   - The prompt (`buildPresentationInstruction`) tells the model whether the list is shown. When shown: 3–5 key_takeaways that state the conclusion and the key points, one short sentence each (about 60 characters), only from body_html, no 要点 or summary list in body_html, not repeating closingText. When not shown: key_takeaways stay internal (they still feed the image prompts).
-  - Scoring: the 要点 section is left out of the article's headings (first heading, `editorial-headings`) and of `removeAuxiliaryQualityHtml` (sections, prose length, structure checks). Its list still counts for `structured-elements`.
+  - Scoring: the 要点 section is left out of the article's headings (first heading, `editorial-headings`), of `removeAuxiliaryQualityHtml` (sections, prose length, structure checks) and of the opening checks (answer-first, the first 420 characters, the text before the first heading). Its list still counts for `structured-elements`.
+  - Author block (`draft-html.ts`, `removeExistingAuthorProfileBlock`): when an uploaded portrait replaces an AI-written author section, the match no longer starts at an earlier `<section>`. Before, the 要点 section near the top made it delete everything from there to the author heading in the preview, copy and export.
   - Stored articles keep their body as stored, with or without a list at the end.
 
 ## 4. Files Changed
@@ -460,6 +461,11 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     3. Reverting the model by promoting the previous deployment alone leaves `OPENAI_TEXT_MODEL` switched. The rollback in section 3g now sets the env var back too.
   - Review of `e23fcac` (12/22 18:45 JST), 1 Minor finding, fixed in `3e11c22`: the answer-first wording, the generic-opening checks and the first-party opening check read the first 420 characters with an H1 in the body. They now read them without the H1 (CodeRabbit noted it predates the PR), with a test.
   - CodeRabbit did not review `3e11c22` (rate limit: free OSS reviews used up). The two open threads were resolved after their fixes. Squash-merged as `1f8bfa0` on 12/22 at 18:51 JST, after CI PASS on `3e11c22`, as part of the release the owner asked for on 12/22.
+- PR kotakase2022-jpg/aio#68 (12/22 branch `claude/dec22-key-takeaways`, section 3h), opened 19:42 JST.
+  - Review of `a38c132` (19:51 JST), 2 Minor and 1 Major finding, all fixed on the branch with tests that fail on the old code:
+    1. Minor: with the 要点 list after the first paragraph of a body without H2/H3, `answer-first` read only that paragraph as the intro. The opening checks now read the article without the 要点 section.
+    2. Minor: a `aio-key-takeaways` block written by the model stopped the placement, so it stayed where the model put it. It is now removed and the list placed by the setting.
+    3. Major: replacing an AI-written author section (uploaded portrait) matched from the first `<section>` of the body, now the 要点 section, to the author heading, so the preview, copy and export lost the body in between. The match now starts at the section that holds the heading.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.

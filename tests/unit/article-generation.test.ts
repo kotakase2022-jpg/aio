@@ -358,6 +358,34 @@ describe("generateAioArticle", () => {
     },
   );
 
+  test.each([
+    { mode: "on", expectedCount: 1 },
+    { mode: "none", expectedCount: 0 },
+  ])("does not keep a 要点 list the model wrote at the end when the setting is $mode", async ({ mode, expectedCount }) => {
+    const { createStructuredResponse } = await import("@/lib/server/openai");
+    const { generateAioArticle } = await import("@/lib/server/article-generation");
+    vi.mocked(createStructuredResponse).mockResolvedValueOnce({
+      ...sampleArticleResult,
+      body_html:
+        '<p>導入の段落です。</p><h2>最初の見出し</h2><p>本文です。</p><section class="aio-key-takeaways"><h2>要点</h2><ul><li>古い要点</li></ul></section>',
+      key_takeaways: ["新しい要点"],
+    });
+
+    const result = await generateAioArticle({
+      form: { ...deltaNov11Form, keyTakeawaysMode: mode },
+      fetchedReferences: [],
+      fetchedCompetitors: [],
+    });
+
+    expect(result.body_html).not.toContain("古い要点");
+    expect(result.body_html.match(/aio-key-takeaways/g) ?? []).toHaveLength(expectedCount);
+    if (expectedCount > 0) {
+      expect(result.body_html).toContain(
+        '<p>導入の段落です。</p><section class="aio-key-takeaways"><h2>要点</h2><ul><li>新しい要点</li></ul></section><h2>最初の見出し</h2>',
+      );
+    }
+  });
+
   test("places the 要点 list after the first paragraph of a body without H2/H3", async () => {
     const { createStructuredResponse } = await import("@/lib/server/openai");
     const { generateAioArticle } = await import("@/lib/server/article-generation");

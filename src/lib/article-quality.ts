@@ -510,18 +510,19 @@ export function evaluateArticleQuality(
   const hasConcreteAnchors =
     /(事例|現場|相談|失敗|注意点|判断基準|チェック|手順|比較|費用|期間|担当|運用|導入)/.test(text);
   const hasDefinition = /(とは、|とは |定義|意味します|指します)/.test(text);
-  // An H1 in the body is the title, so the opening is read without it.
-  const openingText = normalizeText(stripHtml(removeH1Html(html))).slice(0, 420);
+  // An H1 in the body is the title, and the 要点 list after the intro repeats the body, so the
+  // opening is read without them.
+  const leadHtml = removeKeyTakeawaysHtml(removeH1Html(html));
+  const openingText = normalizeText(stripHtml(leadHtml)).slice(0, 420);
   const hasAnswerFirstWording =
     /(結論|先に結論|要するに|つまり|最初に押さえるべき|とは、|とは )/.test(openingText);
   const genericOpeningHits = findGenericOpeningHits(openingText);
   const hasSpecificOpeningFrame = genericOpeningHits.length === 0;
   const genericOpeningPhraseHits = countPhraseHits(openingText, genericPhrases);
   const hasLowGenericOpeningDensity = genericOpeningPhraseHits <= 1;
-  const openingBeforeFirstHeading = extractTextBeforeFirstHeading(html);
+  const openingBeforeFirstHeading = extractTextBeforeFirstHeading(removeKeyTakeawaysHtml(html));
   const openingBeforeFirstHeadingHasDefinition = hasDefinitionStyleText(openingBeforeFirstHeading);
-  // An H1 in the body is the title, not the intro. Without any H2/H3, the opening of the article is its intro.
-  const leadHtml = removeH1Html(html);
+  // Without any H2/H3, the opening of the article is its intro.
   const answerFirstLead = /<h[23][^>]*>/i.test(leadHtml)
     ? extractTextBeforeFirstHeading(leadHtml)
     : normalizeText(stripHtml(leadHtml)).slice(0, 420);
