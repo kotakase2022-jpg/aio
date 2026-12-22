@@ -2154,6 +2154,25 @@ describe("evaluateArticleQuality", () => {
     );
   });
 
+  test("does not take the 要点 list for a list of a textbook article", () => {
+    const keyTakeaways =
+      '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>必要時期を先に決める</li><li>費用と返済条件で選ぶ</li></ul></section>';
+    const sections = `
+        <h2>資金調達とは、必要資金を外部または内部から確保することを指します</h2>
+        <p>選択肢ごとの条件と例外を整理します。</p>
+        <h2>判断基準と注意点</h2>
+        <p>必要時期、費用、返済条件の順に比べます。</p>
+      `;
+    const textbookOf = (html: string) =>
+      evaluateArticleQuality(html, { articleStructure: "textbook" }).checks.find(
+        (check) => check.id === "article-structure-textbook",
+      )?.passed;
+
+    expect(textbookOf(`<p>導入です。</p>${sections}`)).toBe(false);
+    expect(textbookOf(`<p>導入です。</p>${keyTakeaways}${sections}`)).toBe(false);
+    expect(textbookOf(`<p>導入です。</p>${keyTakeaways}${sections}<ul><li>必要時期</li><li>返済条件</li></ul>`)).toBe(true);
+  });
+
   test("does not let a strong editorial score offset a publication blocker", () => {
     const result = evaluateArticleQuality(
       `

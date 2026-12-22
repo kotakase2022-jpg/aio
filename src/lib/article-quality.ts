@@ -509,7 +509,8 @@ export function evaluateArticleQuality(
   const hasNumbers = /[0-9０-９]/.test(text);
   const hasConcreteAnchors =
     /(事例|現場|相談|失敗|注意点|判断基準|チェック|手順|比較|費用|期間|担当|運用|導入)/.test(text);
-  const hasDefinition = /(とは、|とは |定義|意味します|指します)/.test(text);
+  const definitionWording = /(とは、|とは |定義|意味します|指します)/;
+  const hasDefinition = definitionWording.test(text);
   // An H1 in the body is the title, and the 要点 list after the intro repeats the body, so the
   // opening is read without them.
   const leadHtml = removeKeyTakeawaysHtml(removeH1Html(html));
@@ -670,14 +671,17 @@ export function evaluateArticleQuality(
     targetReaderReflected: hasTargetReaderReflection,
     text,
   });
+  // The 要点 list after the intro repeats the body, so the structure of the article is judged without it.
+  const structureHtml = removeKeyTakeawaysHtml(html);
+  const structureText = normalizeText(stripHtml(structureHtml));
   const structureFit = evaluateStructureFit({
     articleStructure: resolveArticleStructure({ ...context, theme: context.themeText }),
     allowLegacyFaqBody: context.supplementalFaqMode === undefined,
-    html,
-    text,
+    html: structureHtml,
+    text: structureText,
     headings,
-    hasDefinition,
-    hasList,
+    hasDefinition: definitionWording.test(structureText),
+    hasList: /<(ul|ol)[\s>]/i.test(structureHtml),
     hasTable,
   });
 
