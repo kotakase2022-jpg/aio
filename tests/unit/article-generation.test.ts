@@ -378,6 +378,35 @@ describe("generateAioArticle", () => {
     );
   });
 
+  test.each([
+    {
+      name: "a body wrapped in one element keeps its intro before the list",
+      body: "<div><p>導入の段落です。</p><h2>最初の見出し</h2><p>本文です。</p></div>",
+      expected: '<div><p>導入の段落です。</p><section class="aio-key-takeaways"><h2>要点</h2><ul><li>導入の要点</li></ul></section><h2>最初の見出し</h2>',
+    },
+    {
+      name: "a first section in its own element is not split",
+      body: "<p>導入の段落です。</p>\n<section>\n<h2>最初の見出し</h2><p>本文です。</p></section>",
+      expected: '<p>導入の段落です。</p>\n<section class="aio-key-takeaways"><h2>要点</h2><ul><li>導入の要点</li></ul></section><section>\n<h2>最初の見出し</h2>',
+    },
+  ])("places the 要点 list right after the intro when $name", async ({ body, expected }) => {
+    const { createStructuredResponse } = await import("@/lib/server/openai");
+    const { generateAioArticle } = await import("@/lib/server/article-generation");
+    vi.mocked(createStructuredResponse).mockResolvedValueOnce({
+      ...sampleArticleResult,
+      body_html: body,
+      key_takeaways: ["導入の要点"],
+    });
+
+    const result = await generateAioArticle({
+      form: { ...deltaNov11Form, keyTakeawaysMode: "on" },
+      fetchedReferences: [],
+      fetchedCompetitors: [],
+    });
+
+    expect(result.body_html).toContain(expected);
+  });
+
   test("treats whitespace-only primary information as missing before article generation", async () => {
     const { createStructuredResponse } = await import("@/lib/server/openai");
     const { generateAioArticle } = await import("@/lib/server/article-generation");

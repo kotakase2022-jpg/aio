@@ -323,15 +323,26 @@ function placeKeyTakeaways(html: string, takeaways: string[], mode: KeyTakeaways
     .map((item) => `<li>${escapeHtml(item)}</li>`)
     .join("")}</ul></section>`;
   const $ = cheerio.load(body, null, false);
-  const topLevel = $.root().children().toArray();
-  const firstSection = topLevel.find((node) => $(node).is("h2, h3") || $(node).find("h2, h3").length > 0);
-  if (firstSection) {
-    $(firstSection).before(block);
+  const firstHeading = $("h2, h3").first();
+  // Whether the first content of parent, other than blank text and comments, is child.
+  const beginsWith = (parent: typeof firstHeading, child: typeof firstHeading) =>
+    parent
+      .contents()
+      .toArray()
+      .find((node) => node.nodeType !== 8 && !(node.nodeType === 3 && !$(node).text().trim())) === child[0];
+  if (firstHeading.length > 0) {
+    // Go up through the elements that begin with the heading (a wrapper of the first section),
+    // but not past one that holds the intro before it.
+    let anchor = firstHeading;
+    for (let parent = anchor.parent(); parent.length > 0 && beginsWith(parent, anchor); parent = anchor.parent()) {
+      anchor = parent;
+    }
+    anchor.before(block);
   } else {
     // Without any H2/H3, the intro is the first paragraph.
-    const firstParagraph = topLevel.find((node) => $(node).is("p"));
-    if (firstParagraph) {
-      $(firstParagraph).after(block);
+    const firstParagraph = $("p").first();
+    if (firstParagraph.length > 0) {
+      firstParagraph.after(block);
     } else {
       $.root().append(block);
     }
