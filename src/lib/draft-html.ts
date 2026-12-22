@@ -356,10 +356,10 @@ function removeExistingAuthorProfileBlock(
 }
 
 /**
- * The section that is the heading's own, as indexes into html: the innermost section still open at the
- * heading that holds more than the heading. Sections closed before the heading (such as the 要点 list
- * after the intro) are not it. A section with another heading before the heading, or one of its level or
- * higher after it, is a wrapper of the article, not the heading's own section: then there is none.
+ * The innermost section still open at the heading, as indexes into html. Sections closed before the
+ * heading (such as the 要点 list after the intro) are not it, and child sections inside it are part of it.
+ * A section with another heading before the heading, or one of its level or higher after it, is a
+ * wrapper of the article, not the heading's own section: then there is none.
  */
 function findSectionOfHeading(html: string, heading: RegExp) {
   const match = heading.exec(html);
@@ -370,45 +370,38 @@ function findSectionOfHeading(html: string, heading: RegExp) {
   const headingEnd = match.index + match[0].length;
   const sectionTag = /<(\/?)section\b[^>]*>/gi;
 
-  // The sections still open at the heading, innermost first, as the index and length of their opening tags.
-  const opened: Array<{ index: number; length: number }> = [];
   const tagsBefore = [...html.slice(0, match.index).matchAll(sectionTag)];
   let depth = 0;
-  for (let index = tagsBefore.length - 1; index >= 0; index -= 1) {
+  let opening: RegExpExecArray | RegExpMatchArray | undefined;
+  for (let index = tagsBefore.length - 1; index >= 0 && !opening; index -= 1) {
     const tag = tagsBefore[index];
     if (tag[1]) {
       depth += 1;
     } else if (depth > 0) {
       depth -= 1;
     } else {
-      opened.push({ index: tag.index ?? 0, length: tag[0].length });
+      opening = tag;
     }
   }
+  if (!opening) {
+    return null;
+  }
+  const start = opening.index ?? 0;
 
-  // Their closing tags after the heading, in the same order.
-  const closed: Array<{ index: number; length: number }> = [];
   sectionTag.lastIndex = headingEnd;
   depth = 0;
-  for (let tag = sectionTag.exec(html); tag && closed.length < opened.length; tag = sectionTag.exec(html)) {
+  for (let tag = sectionTag.exec(html); tag; tag = sectionTag.exec(html)) {
     if (!tag[1]) {
       depth += 1;
     } else if (depth > 0) {
       depth -= 1;
     } else {
-      closed.push({ index: tag.index, length: tag[0].length });
-    }
-  }
-
-  const sameOrHigherHeading = new RegExp(`<h[1-${level}]\\b`, "i");
-  for (let index = 0; index < closed.length; index += 1) {
-    const before = html.slice(opened[index].index + opened[index].length, match.index);
-    const after = html.slice(headingEnd, closed[index].index);
-    if (/<h[1-6]\b/i.test(before) || sameOrHigherHeading.test(after)) {
-      return null;
-    }
-    // A section that holds only the heading is part of the section around it.
-    if (/\S/.test(`${before}${after}`)) {
-      return { start: opened[index].index, end: closed[index].index + closed[index].length };
+      const before = html.slice(start + opening[0].length, match.index);
+      const after = html.slice(headingEnd, tag.index);
+      if (/<h[1-6]\b/i.test(before) || new RegExp(`<h[1-${level}]\\b`, "i").test(after)) {
+        return null;
+      }
+      return { start, end: tag.index + tag[0].length };
     }
   }
   return null;
