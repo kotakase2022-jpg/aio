@@ -33,5 +33,6 @@ export const articleFormSchema = z.object({
   structureInstruction: z.string().max(2000).optional(),
   tableMode: z.enum(["auto", "on", "none"]).optional(),
   supplementalFaqMode: z.enum(["auto", "on", "none"]).optional(),
+  keyTakeawaysMode: z.enum(["on", "none"]).optional(),
   regenerationInstruction: z.string().optional(),
 });

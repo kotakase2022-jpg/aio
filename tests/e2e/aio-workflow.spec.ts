@@ -30,6 +30,8 @@ const competitorResearchFixture = {
 for (const mode of ["auto", "on", "none"] as const) {
   test(`presentation ${mode} survives generation, edit, copy, reload and regeneration`, async ({ page }) => {
     const errors = collectUnexpectedBrowserErrors(page);
+    // The 要点 list has no automatic mode: it is shown only when the editor picks あり.
+    const keyTakeaways = mode === "on" ? "on" : "none";
     const completed = createCompletedGenerationJob();
     completed.draft!.images = [];
     completed.draft!.editedBodyHtml = '<h2>必要書類は？</h2><p>返済原資と売掛金を確認します。</p><h2>何を比較しますか？</h2><p>必要時期と負担を比べます。</p><h2>いつ相談しますか？</h2><p>個別条件を確認します。</p><table><tr><th>比較軸</th><td>返済負担</td></tr></table>';
@@ -50,11 +52,14 @@ for (const mode of ["auto", "on", "none"] as const) {
     await page.getByTestId("structure-instruction").fill("経営者が判断できる質問順");
     await page.getByTestId("table-mode-select").selectOption(mode);
     await page.getByTestId("supplemental-faq-mode-select").selectOption(mode);
+    await expect(page.getByTestId("key-takeaways-mode-select")).toHaveValue("none");
+    await page.getByTestId("key-takeaways-mode-select").selectOption(keyTakeaways);
     await page.getByTestId("article-primary-button").click();
     await expect(page.getByRole("article")).toContainText("必要書類は？");
     await expect(page.getByTestId("publication-readiness-issue").filter({ hasText: "manual-text" })).toHaveCount(0);
     expect(calls.articleTableMode).toBe(mode);
     expect(calls.articleSupplementalFaqMode).toBe(mode);
+    expect(calls.articleKeyTakeawaysMode).toBe(keyTakeaways);
     expect(calls.articleStructureInstruction).toBe("経営者が判断できる質問順");
     await expect(page.getByRole("article").locator("table")).toHaveCount(mode === "none" ? 0 : 1);
     await expect(page.getByRole("article").locator(".aio-faq-block")).toHaveCount(mode === "none" ? 0 : 1);
@@ -65,7 +70,7 @@ for (const mode of ["auto", "on", "none"] as const) {
     await page.getByTestId("draft-body-html-textarea").fill(`${completed.draft!.editedBodyHtml}<p>編集後の条件確認。</p>`);
     await page.getByTestId("save-draft-button").click();
     await expect.poll(() => calls.saveDraft).toBe(1);
-    expect(calls.lastSavedDraft?.inputPayload).toMatchObject({ tableMode: mode, supplementalFaqMode: mode, structureInstruction: "経営者が判断できる質問順" });
+    expect(calls.lastSavedDraft?.inputPayload).toMatchObject({ tableMode: mode, supplementalFaqMode: mode, keyTakeawaysMode: keyTakeaways, structureInstruction: "経営者が判断できる質問順" });
     await page.getByRole("button", { name: "プレビュー", exact: true }).click();
     await page.getByTestId("copy-handoff-button").click();
     await expect.poll(() => page.evaluate(() => localStorage.getItem("nov11-copy"))).toContain("編集後の条件確認。");
@@ -85,6 +90,7 @@ for (const mode of ["auto", "on", "none"] as const) {
     await expect.poll(() => calls.articleGenerationJobs).toBe(2);
     expect(calls.articleTableMode).toBe(mode);
     expect(calls.articleSupplementalFaqMode).toBe(mode);
+    expect(calls.articleKeyTakeawaysMode).toBe(keyTakeaways);
     expect(errors()).toEqual([]);
   });
 }
@@ -5103,6 +5109,7 @@ async function mockCommonApiRoutes(
     articleStructure: "",
     articleTableMode: "",
     articleSupplementalFaqMode: "",
+    articleKeyTakeawaysMode: "",
     articleStructureInstruction: "",
     articleRegenerationInstruction: "",
     articleCompetitorResearchSummary: "",
@@ -5209,6 +5216,7 @@ async function mockCommonApiRoutes(
         articleStructure?: string;
         tableMode?: string;
         supplementalFaqMode?: string;
+        keyTakeawaysMode?: string;
         structureInstruction?: string;
         regenerationInstruction?: string;
         competitorFiles?: Array<{ name?: string }>;
@@ -5223,6 +5231,7 @@ async function mockCommonApiRoutes(
     calls.articleStructure = body.form?.articleStructure ?? "";
     calls.articleTableMode = body.form?.tableMode ?? "";
     calls.articleSupplementalFaqMode = body.form?.supplementalFaqMode ?? "";
+    calls.articleKeyTakeawaysMode = body.form?.keyTakeawaysMode ?? "";
     calls.articleStructureInstruction = body.form?.structureInstruction ?? "";
     calls.articleRegenerationInstruction = body.form?.regenerationInstruction ?? "";
     calls.articleCompetitorFileNames =

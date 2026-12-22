@@ -1,5 +1,5 @@
 import * as cheerio from "cheerio";
-import type { ArticleElementMode, ArticleStructure } from "@/types/aio";
+import type { ArticleElementMode, ArticleStructure, KeyTakeawaysMode } from "@/types/aio";
 
 export type ArticlePresentation = {
   articleStructure?: ArticleStructure;
@@ -8,6 +8,7 @@ export type ArticlePresentation = {
   regenerationInstruction?: string;
   tableMode?: ArticleElementMode;
   supplementalFaqMode?: ArticleElementMode;
+  keyTakeawaysMode?: KeyTakeawaysMode;
 };
 
 export function resolveArticleStructure(input: ArticlePresentation): ArticleStructure {
@@ -27,6 +28,11 @@ export function resolveArticleStructure(input: ArticlePresentation): ArticleStru
 
 export function readElementMode(value: unknown): ArticleElementMode {
   return value === "none" || value === "on" ? value : "auto";
+}
+
+/** The 要点 list is shown only when it was asked for; a form without the setting gets none. */
+export function readKeyTakeawaysMode(value: unknown): KeyTakeawaysMode {
+  return value === "on" ? "on" : "none";
 }
 
 export function readArticleStructure(value: unknown): ArticleStructure {
@@ -56,6 +62,9 @@ export function buildPresentationInstruction(input: ArticlePresentation) {
       : input.supplementalFaqMode === "on"
         ? "Supplemental FAQ: required. Return 1-3 useful unanswered questions in faq_items. Never duplicate main-body questions."
         : "Supplemental FAQ: automatic. Return [] when the main body already resolves the reader's questions. Otherwise return only necessary, nonduplicate follow-up questions in faq_items. Do NOT add FAQ automatically to every article.",
+    input.keyTakeawaysMode === "on"
+      ? "Key takeaways: shown. Return 3-5 key_takeaways that state the article's conclusion and its most important points, one short sentence each (about 60 Japanese characters or fewer), using only what body_html says. The tool shows them as a 要点 list right after the introduction, so do not write a 要点 or summary list in body_html, and do not repeat closingText in them."
+      : "Key takeaways: not shown. key_takeaways are used only inside the tool and never appear in the article. Do not write a 要点 or summary list in body_html for them.",
     "faq_items is ONLY the supplemental FAQ. Never repeat it in body_html. Keep main Q&A questions and supplemental questions distinct, even when answers are paraphrased.",
   ].join("\n");
 }

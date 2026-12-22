@@ -1701,6 +1701,36 @@ describe("evaluateArticleQuality", () => {
     expect(result.improvements.join(" ")).toContain("本文が短い見出しには、その見出しで読者が知りたい説明や具体例を書き足してください");
   });
 
+  test("reads the intro of a body without H2/H3 the same with or without the 要点 list", () => {
+    const firstParagraph = "<p>資金繰りの相談先は、急ぎの度合いで選ぶと迷いません。</p>";
+    const rest =
+      "<p>今週の支払いに間に合わないなら取引銀行に、来月以降の不足なら公的な窓口に、試算表と入出金の予定表を持って相談します。</p>";
+    const keyTakeaways =
+      '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>急ぎなら取引銀行に相談する</li><li>試算表と予定表を持参する</li></ul></section>';
+    const answerFirstOf = (html: string) =>
+      evaluateArticleQuality(html).checks.find((check) => check.id === "answer-first")?.passed;
+
+    expect(answerFirstOf(`${firstParagraph}${rest}`)).toBe(true);
+    expect(answerFirstOf(`${firstParagraph}${keyTakeaways}${rest}`)).toBe(true);
+  });
+
+  test("does not take the 要点 list after the intro for a section or a heading of the article", () => {
+    const keyTakeaways =
+      '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>現金が足りなくなる週を先に見つける</li><li>猶予を頼む前に資料をそろえる</li></ul></section>';
+    const thinSection = "<h2>相談の前に</h2><p>短い。</p>";
+    const withTakeaways = evaluateArticleQuality(`${naturalLead}${keyTakeaways}${naturalSections}`);
+    const thinWithTakeaways = evaluateArticleQuality(`${naturalLead}${keyTakeaways}${thinSection}${naturalSections}`);
+    const thinWithoutTakeaways = evaluateArticleQuality(`${naturalLead}${thinSection}${naturalSections}`);
+    const checksOf = (result: ReturnType<typeof evaluateArticleQuality>, ids: string[]) =>
+      ids.map((id) => [id, result.checks.find((check) => check.id === id)?.passed]);
+    const ids = ["answer-first", "section-specificity", "editorial-headings"];
+
+    expect(checksOf(withTakeaways, ids)).toEqual(ids.map((id) => [id, true]));
+    // One thin section stays allowed with three others; the 要点 list is not counted as a fourth.
+    expect(checksOf(thinWithTakeaways, ids)).toEqual(checksOf(thinWithoutTakeaways, ids));
+    expect(withTakeaways.checks).toContainEqual(expect.objectContaining({ id: "structured-elements", passed: true }));
+  });
+
   test("does not count the titles of H3s as text of the H2 above them", () => {
     // With the title of its H3, the H2 would reach 70 characters; its text alone does not.
     const result = evaluateArticleQuality(`
@@ -2122,6 +2152,25 @@ describe("evaluateArticleQuality", () => {
     expect(result.checks).toContainEqual(
       expect.objectContaining({ id: "article-structure-textbook", passed: true }),
     );
+  });
+
+  test("does not take the 要点 list for a list of a textbook article", () => {
+    const keyTakeaways =
+      '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>必要時期を先に決める</li><li>費用と返済条件で選ぶ</li></ul></section>';
+    const sections = `
+        <h2>資金調達とは、必要資金を外部または内部から確保することを指します</h2>
+        <p>選択肢ごとの条件と例外を整理します。</p>
+        <h2>判断基準と注意点</h2>
+        <p>必要時期、費用、返済条件の順に比べます。</p>
+      `;
+    const textbookOf = (html: string) =>
+      evaluateArticleQuality(html, { articleStructure: "textbook" }).checks.find(
+        (check) => check.id === "article-structure-textbook",
+      )?.passed;
+
+    expect(textbookOf(`<p>導入です。</p>${sections}`)).toBe(false);
+    expect(textbookOf(`<p>導入です。</p>${keyTakeaways}${sections}`)).toBe(false);
+    expect(textbookOf(`<p>導入です。</p>${keyTakeaways}${sections}<ul><li>必要時期</li><li>返済条件</li></ul>`)).toBe(true);
   });
 
   test("does not let a strong editorial score offset a publication blocker", () => {

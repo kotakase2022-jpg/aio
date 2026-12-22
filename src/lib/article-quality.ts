@@ -509,19 +509,21 @@ export function evaluateArticleQuality(
   const hasNumbers = /[0-9０-９]/.test(text);
   const hasConcreteAnchors =
     /(事例|現場|相談|失敗|注意点|判断基準|チェック|手順|比較|費用|期間|担当|運用|導入)/.test(text);
-  const hasDefinition = /(とは、|とは |定義|意味します|指します)/.test(text);
-  // An H1 in the body is the title, so the opening is read without it.
-  const openingText = normalizeText(stripHtml(removeH1Html(html))).slice(0, 420);
+  const definitionWording = /(とは、|とは |定義|意味します|指します)/;
+  const hasDefinition = definitionWording.test(text);
+  // An H1 in the body is the title, and the 要点 list after the intro repeats the body, so the
+  // opening is read without them.
+  const leadHtml = removeKeyTakeawaysHtml(removeH1Html(html));
+  const openingText = normalizeText(stripHtml(leadHtml)).slice(0, 420);
   const hasAnswerFirstWording =
     /(結論|先に結論|要するに|つまり|最初に押さえるべき|とは、|とは )/.test(openingText);
   const genericOpeningHits = findGenericOpeningHits(openingText);
   const hasSpecificOpeningFrame = genericOpeningHits.length === 0;
   const genericOpeningPhraseHits = countPhraseHits(openingText, genericPhrases);
   const hasLowGenericOpeningDensity = genericOpeningPhraseHits <= 1;
-  const openingBeforeFirstHeading = extractTextBeforeFirstHeading(html);
+  const openingBeforeFirstHeading = extractTextBeforeFirstHeading(removeKeyTakeawaysHtml(html));
   const openingBeforeFirstHeadingHasDefinition = hasDefinitionStyleText(openingBeforeFirstHeading);
-  // An H1 in the body is the title, not the intro. Without any H2/H3, the opening of the article is its intro.
-  const leadHtml = removeH1Html(html);
+  // Without any H2/H3, the opening of the article is its intro.
   const answerFirstLead = /<h[23][^>]*>/i.test(leadHtml)
     ? extractTextBeforeFirstHeading(leadHtml)
     : normalizeText(stripHtml(leadHtml)).slice(0, 420);
@@ -555,7 +557,7 @@ export function evaluateArticleQuality(
   const hasTargetLengthAlignment =
     !lengthRange ||
     (visibleCharacterCount >= lengthRange.min && visibleCharacterCount <= lengthRange.max);
-  const headings = extractHeadings(html);
+  const headings = extractHeadings(removeKeyTakeawaysHtml(html));
   const firstHeading = headings[0] ?? "";
   const hasDistinctFirstHeadingAngle =
     !openingBeforeFirstHeadingHasDefinition ||
@@ -669,14 +671,17 @@ export function evaluateArticleQuality(
     targetReaderReflected: hasTargetReaderReflection,
     text,
   });
+  // The 要点 list after the intro repeats the body, so the structure of the article is judged without it.
+  const structureHtml = removeKeyTakeawaysHtml(html);
+  const structureText = normalizeText(stripHtml(structureHtml));
   const structureFit = evaluateStructureFit({
     articleStructure: resolveArticleStructure({ ...context, theme: context.themeText }),
     allowLegacyFaqBody: context.supplementalFaqMode === undefined,
-    html,
-    text,
+    html: structureHtml,
+    text: structureText,
     headings,
-    hasDefinition,
-    hasList,
+    hasDefinition: definitionWording.test(structureText),
+    hasList: /<(ul|ol)[\s>]/i.test(structureHtml),
     hasTable,
   });
 
@@ -1116,12 +1121,20 @@ function stripHtml(html: string) {
 }
 
 function removeAuxiliaryQualityHtml(html: string) {
-  return html
+  return removeKeyTakeawaysHtml(html)
     .replace(
       /<section\b[^>]*class=(["'])[^"']*\baio-(?:faq|author|source)-block\b[^"']*\1[^>]*>[\s\S]*?<\/section>/gi,
       " ",
     )
     .replace(/<h[23][^>]*>\s*(?:FAQ(?:[:：][\s\S]*?)?|よくある質問(?:[（(]FAQ[）)])?|この記事の執筆者|参照元|参考資料・出典)\s*<\/h[23]>[\s\S]*?(?=<h[12]\b|$)/gi, " ");
+}
+
+/** The 要点 list after the intro repeats the body; it is not a section of the article. */
+function removeKeyTakeawaysHtml(html: string) {
+  return html.replace(
+    /<section\b[^>]*class=(["'])[^"']*\baio-key-takeaways\b[^"']*\1[^>]*>[\s\S]*?<\/section>/gi,
+    " ",
+  );
 }
 
 function removeManagedSourceBlockHtml(html: string) {

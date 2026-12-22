@@ -331,15 +331,14 @@ function removeExistingAuthorProfileBlock(
   author: Required<Pick<AuthorInput, "name" | "title" | "bio" | "imageUrl">>,
 ) {
   const escapedHeading = escapeRegExp(authorSectionHeading);
-  const sectionWithHeading = new RegExp(
-    `<section\\b[^>]*>[\\s\\S]*?<h[2-3][^>]*>\\s*${escapedHeading}\\s*<\\/h[2-3]>[\\s\\S]*?<\\/section>`,
-    "i",
-  );
+  const authorHeading = new RegExp(`<h[2-3][^>]*>\\s*${escapedHeading}\\s*<\\/h[2-3]>`, "i");
   const fromHeadingToNextSection = new RegExp(
     `<h[2-3][^>]*>\\s*${escapedHeading}\\s*<\\/h[2-3]>[\\s\\S]*?(?=<h[1-3]\\b|<section\\b|$)`,
     "i",
   );
-  const withoutHeadingSection = html.replace(sectionWithHeading, "").replace(fromHeadingToNextSection, "");
+  const section = findSectionOfHeading(html, authorHeading);
+  const withoutSection = section ? `${html.slice(0, section.start)}${html.slice(section.end)}` : html;
+  const withoutHeadingSection = withoutSection.replace(fromHeadingToNextSection, "");
   if (withoutHeadingSection !== html) {
     return withoutHeadingSection.trim();
   }
@@ -354,6 +353,50 @@ function removeExistingAuthorProfileBlock(
   }
 
   return html.replace(profileSection, "").trim();
+}
+
+/**
+ * The innermost section that holds the heading as its first heading, as indexes into html.
+ * Sections closed before the heading (such as the 要点 list after the intro) are not it, and a
+ * section with another heading first is a wrapper of the article, not the heading's own section.
+ */
+function findSectionOfHeading(html: string, heading: RegExp) {
+  const match = heading.exec(html);
+  if (!match) {
+    return null;
+  }
+
+  const sectionTag = /<(\/?)section\b[^>]*>/gi;
+  const tagsBefore = [...html.slice(0, match.index).matchAll(sectionTag)];
+  let depth = 0;
+  let start = -1;
+  for (let index = tagsBefore.length - 1; index >= 0; index -= 1) {
+    const tag = tagsBefore[index];
+    if (tag[1]) {
+      depth += 1;
+    } else if (depth > 0) {
+      depth -= 1;
+    } else {
+      start = tag.index ?? -1;
+      break;
+    }
+  }
+  if (start < 0 || /<h[1-6]\b/i.test(html.slice(start, match.index))) {
+    return null;
+  }
+
+  sectionTag.lastIndex = match.index + match[0].length;
+  depth = 0;
+  for (let tag = sectionTag.exec(html); tag; tag = sectionTag.exec(html)) {
+    if (!tag[1]) {
+      depth += 1;
+    } else if (depth > 0) {
+      depth -= 1;
+    } else {
+      return { start, end: tag.index + tag[0].length };
+    }
+  }
+  return null;
 }
 
 function findAuthorProfileSection(

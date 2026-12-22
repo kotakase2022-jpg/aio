@@ -100,6 +100,7 @@ import type {
   GenerationLogSummary,
   GenerationStep,
   ImageCount,
+  KeyTakeawaysMode,
   KeyValueInput,
   ThemeCandidate,
   ThemeCandidateResult,
@@ -211,6 +212,7 @@ export function ArticleGeneratorApp() {
   const [structureInstruction, setStructureInstruction] = useState("");
   const [tableMode, setTableMode] = useState<ArticleElementMode>("auto");
   const [supplementalFaqMode, setSupplementalFaqMode] = useState<ArticleElementMode>("auto");
+  const [keyTakeawaysMode, setKeyTakeawaysMode] = useState<KeyTakeawaysMode>("none");
   const [primaryInfoTypes, setPrimaryInfoTypes] = useState<PrimaryInformationType[]>([]);
   const [primaryInfo, setPrimaryInfo] = useState("");
   const [closingText, setClosingText] = useState("");
@@ -337,6 +339,7 @@ export function ArticleGeneratorApp() {
       structureInstruction,
       tableMode,
       supplementalFaqMode,
+      keyTakeawaysMode,
       primaryInfoTypes,
       primaryInfo,
       closingText,
@@ -351,6 +354,7 @@ export function ArticleGeneratorApp() {
       structureInstruction,
       tableMode,
       supplementalFaqMode,
+      keyTakeawaysMode,
       audienceType,
       closingText,
       competitorFiles,
@@ -860,6 +864,7 @@ export function ArticleGeneratorApp() {
     setStructureInstruction(input.structureInstruction ?? "");
     setTableMode(input.tableMode ?? "auto");
     setSupplementalFaqMode(input.supplementalFaqMode ?? "auto");
+    setKeyTakeawaysMode(input.keyTakeawaysMode === "on" ? "on" : "none");
     setPrimaryInfoTypes(restoredPrimaryInfoTypes);
     setPrimaryInfo(input.primaryInfo ?? "");
     setClosingText(input.closingText ?? "");
@@ -2066,6 +2071,13 @@ export function ArticleGeneratorApp() {
                       onChange={(event) => setSupplementalFaqMode(event.target.value as ArticleElementMode)}
                       className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm">
                       <option value="auto">自動</option><option value="on">あり</option><option value="none">なし</option>
+                    </select>
+                  </Field>
+                  <Field label="導入文の直後の要点">
+                    <select data-testid="key-takeaways-mode-select" aria-label="導入文の直後の要点" value={keyTakeawaysMode}
+                      onChange={(event) => setKeyTakeawaysMode(event.target.value as KeyTakeawaysMode)}
+                      className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-sm">
+                      <option value="none">なし</option><option value="on">あり</option>
                     </select>
                   </Field>
                 </div>

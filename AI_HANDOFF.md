@@ -22,7 +22,8 @@
 - 2026-12-15: dependency audit, a task separate from the customer work. PR kotakase2022-jpg/aio#66 (branch `claude/dec15-dependency-audit`) updates the dev-only packages within their ranges and leaves the production cheerio chain as it is (section 6). Merged as `c3591c0` on 12/17 at 00:14 JST, on the owner's decision. It needed no release of its own, because only dev-only packages change; the next release is built with it.
 - 2026-12-16: Aizawa reported that the generated Japanese still reads unnaturally (section 3g). A local trial of gpt-6.3-astra with the current prompt wrote no 「〜とは〜を指します」 opening but scored 68 on every run, held down by the keyword checks. PR kotakase2022-jpg/aio#67 (branch `claude/dec16-natural-score`) changes those two checks and the prompt's verb examples.
 - 2026-12-17 00:13 JST, the owner's decisions: merge PR #66; merge and release PR #67 after the CodeRabbit review; ask Aizawa before switching the production model to gpt-6.3-astra; draft a reply to Aizawa without sending it.
-- Last updated: 2026-12-17 00:20 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec16-natural-score`: `main` with PR #66 merged into PR #67)
+- 2026-12-22: Aizawa approved PR #67 and the switch to gpt-6.3-astra, relayed by the owner, who asked for the implementation and release. Aizawa also asked about the 【要点】 list at the end (section 3h): it was an AIO fallback added only when the body had no list. The branch `claude/dec22-key-takeaways` makes it a form setting (default なし) that places the list right after the intro.
+- Last updated: 2026-12-22 20:50 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec22-key-takeaways`: PR #68 on `main` after PR #67)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -89,6 +90,14 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Sign-in-free checks at 15:46 JST: the login page is 200 with the form; the app without a session redirects (307) to /demo-login; unauthenticated logs, save-draft, approve-draft, generate-article, post-types and post all get 401. The old default code was not sent: this session sends no access code to production.
   - Not checked: the screens after login (the session has no access code), a paid generation, and a paste into a real WordPress editor.
   - Rollback = promote `dpl_BgQns9d74GwbtDGfyRzF14eYeomX` (PR #61), then check that `alias` points to it.
+- PR kotakase2022-jpg/aio#67 (12/16 report, section 3g) squash-merged as `1f8bfa0` at 18:51 JST on 2026-12-22, and released with the model switch at 18:55 JST. Aizawa approved both on 12/22; the owner asked for the implementation and release in chat (section 3h).
+  - Model: the Production env var `OPENAI_TEXT_MODEL` was set to `gpt-6.3-astra` at 18:53 JST with `PATCH /v9/projects/{id}/env/{id}` (type `sensitive`, Production only; Preview unchanged). Its old value cannot be read (sensitive). The owner's 12/16 message ("5.5から6.3に変える") and the 12/16 trial both took production to be gpt-5.5, so the value to revert to is `gpt-5.5`.
+  - Method: the same as PR #63. Upload with `vercel deploy --prod --skip-domain` from a clean detached worktree at `1f8bfa0` (no `--yes`); the REST calls go through `vercel api`, so no token value was handled. Production is now `dpl_2BgY4tF2o6UQ4CYx9CKNSSj8RV8h`.
+  - 214 files, the same as `git ls-files` after `.vercelignore` except `.gitignore`, which the CLI does not upload (as in the PR #63 release). Build READY: Compiled successfully, 20 static pages, 17 API routes, no error lines. Before the promote, the production target was still `dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv`.
+  - Promote: 201 at 18:55:11 JST. Afterwards the production target is the new deployment, and `aio-article-generator.vercel.app` is among its aliases.
+  - Sign-in-free checks at 18:56 JST: `/` redirects (307) to /demo-login; the login page is 200 with its form; unauthenticated GET generation-logs, generate-article and post-types, and POST generate-article, drafts/save and wordpress/post all get 401.
+  - Not checked: a generation on production with gpt-6.3-astra (paid, and it would add a job to Aizawa's logs). The first jobs after the switch are to be watched for time (Vercel limit 300 s) and length.
+  - Rollback = promote `dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv` (PR #63, built with the old model), check that the alias points to it, and set `OPENAI_TEXT_MODEL` back to `gpt-5.5` so that the next release does not switch the model again.
 
 ## 3. What Was Done
 - ③ cursor pagination for generation logs: `GET /api/generation-logs?cursor=&limit=` returns `{ logs, nextCursor, complete }`; first-page URL unchanged. Stable order = creation time desc + id (saving/posting no longer moves a log between pages). Supabase direct: SQL keyset; gateway (production): pages inside the existing `list_jobs` window (100 jobs / 400 newest-updated rows) and reports `complete:false` when that window is full; local: in-memory keyset. UI: 「さらに古いログを表示（20件ずつ）」, count badge, end/incomplete notices, load-more error keeps the list, automatic refresh keeps the loaded range (≤100).
@@ -282,6 +291,26 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   5. A proofreading pass after generation (suggested on 12/16; it adds cost and time).
   6. The longer bodies of gpt-6.3-astra.
 
+## 3h. Aizawa 12/22: the model switch and the 要点 list (branch `claude/dec22-key-takeaways`)
+- Aizawa's message of 12/22, relayed by the owner in chat:
+  - The prompt change (PR #67) and the switch to gpt-6.3-astra are fine.
+  - They delete the 【要点】 list that sometimes appears at the end, because their closing text (文末の結び) already ends the article.
+  - They asked whether it is generated on purpose for AIO, and why it appears only sometimes.
+  - If it is on purpose for AIO, they want: a setting for whether it is generated; when generated, placed right after the intro, not at the end; and a short summary of the conclusion and the key points. If it is not on purpose, they want it never generated.
+- What the code did (since `6a4d7f0`, Codex, 2026-07-08, "Stabilize live OpenAI article quality"):
+  - `ensureGeneratedBodyStructure` appended `<section class="aio-key-takeaways"><h2>要点</h2><ul>…</ul></section>` to the end of the body, only when the body had no `ul`/`ol` and the model returned `key_takeaways`. The handoff of that commit calls it a managed fallback for a missing takeaway list.
+  - Its purpose was AIO structure: the `structured-elements` check (構造要素) passes on a list or on 3+ question headings.
+  - So it appeared only when the model wrote no list of its own. gpt-6.3-astra usually writes lists, so in the 12/16 trial it was added to gpt-5.5's articles ② and ③ only.
+  - The items were the model's `key_takeaways`, which the prompt did not describe as a summary of the conclusion.
+- Change on the branch (Aizawa's "on purpose" option):
+  - New form setting 「導入文の直後の要点」 (`keyTakeawaysMode`: `none` | `on`, default `none`). It is sent with the form, saved in `inputPayload`, restored when a log is reopened and kept on regeneration. A form without it (older drafts and API callers) gets `none`.
+  - `on`: the tool always places the 要点 list right before the first H2/H3, i.e. right after the intro (after an H1 too). When the first section is wrapped in an element that begins with that heading, the list goes before the wrapper; an intro inside a wrapper stays before the list. Without any H2/H3 it goes after the first paragraph. At most 5 items, escaped. A `aio-key-takeaways` block the model wrote itself is removed first, so the list appears once and in its place; with `none` such a block is removed too.
+  - `none`: no 要点 list, whether or not the body has a list. An article without a list and with fewer than 3 question headings then fails `structured-elements`, as the check says.
+  - The prompt (`buildPresentationInstruction`) tells the model whether the list is shown. When shown: 3–5 key_takeaways that state the conclusion and the key points, one short sentence each (about 60 characters), only from body_html, no 要点 or summary list in body_html, not repeating closingText. When not shown: key_takeaways stay internal (they still feed the image prompts).
+  - Scoring: the 要点 section is left out of the article's headings (first heading, `editorial-headings`), of `removeAuxiliaryQualityHtml` (sections, prose length, structure checks) of the opening checks (answer-first, the first 420 characters, the text before the first heading) and of the structure-fit checks (教科書型 and the others: their list, definition and text). Its list still counts for `structured-elements`.
+  - Author block (`draft-html.ts`, `removeExistingAuthorProfileBlock`): when an uploaded portrait replaces an AI-written author section, the section removed is found by nesting (`findSectionOfHeading`): the innermost open section before the author heading, up to its own closing tag. Sections closed before the heading (the 要点 list) are skipped, child sections inside it are included, and a section with another heading before the author heading (a wrapper of the whole article) is left; then only the heading and what follows it up to the next heading or section are removed, as before. Before, the match started at the first `<section>` of the body, so the 要点 section near the top made it delete everything from there to the author heading in the preview, copy and export.
+  - Stored articles keep their body as stored, with or without a list at the end.
+
 ## 4. Files Changed
 - `src/lib/server/generation-jobs.ts`, `src/lib/server/article-generation-job-runner.ts`, `src/lib/server/drafts.ts`, `src/types/aio.ts`
 - `src/app/api/generation-logs/route.ts`, `src/app/api/generation-jobs/[id]/route.ts`, `src/app/api/save-draft/route.ts`, `src/app/api/approve-draft/route.ts`
@@ -430,7 +459,16 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     1. `answer-first` read an H1 in the body as the intro. The intro is now read without the H1, with a test.
     2. `section-specificity` counted the titles of H3s as text of the H2 above them, so a long H3 title could hide a thin section. Only their text is counted now, with a test.
     3. Reverting the model by promoting the previous deployment alone leaves `OPENAI_TEXT_MODEL` switched. The rollback in section 3g now sets the env var back too.
-  - Review of `e23fcac` (12/22 18:45 JST), 1 Minor finding, fixed on the branch: the answer-first wording, the generic-opening checks and the first-party opening check read the first 420 characters with an H1 in the body. They now read them without the H1 (CodeRabbit noted it predates the PR), with a test.
+  - Review of `e23fcac` (12/22 18:45 JST), 1 Minor finding, fixed in `3e11c22`: the answer-first wording, the generic-opening checks and the first-party opening check read the first 420 characters with an H1 in the body. They now read them without the H1 (CodeRabbit noted it predates the PR), with a test.
+  - CodeRabbit did not review `3e11c22` (rate limit: free OSS reviews used up). The two open threads were resolved after their fixes. Squash-merged as `1f8bfa0` on 12/22 at 18:51 JST, after CI PASS on `3e11c22`, as part of the release the owner asked for on 12/22.
+- PR kotakase2022-jpg/aio#68 (12/22 branch `claude/dec22-key-takeaways`, section 3h), opened 19:42 JST.
+  - Review of `a38c132` (19:51 JST), 2 Minor and 1 Major finding, all fixed on the branch with tests that fail on the old code:
+    1. Minor: with the 要点 list after the first paragraph of a body without H2/H3, `answer-first` read only that paragraph as the intro. The opening checks now read the article without the 要点 section.
+    2. Minor: a `aio-key-takeaways` block written by the model stopped the placement, so it stayed where the model put it. It is now removed and the list placed by the setting.
+    3. Major: replacing an AI-written author section (uploaded portrait) matched from the first `<section>` of the body, now the 要点 section, to the author heading, so the preview, copy and export lost the body in between. The match now starts at the section that holds the heading.
+  - Review of `2275252` (20:58 JST): it resolved findings 1 and 2. 2 new Minor findings, fixed on the branch with tests that fail on the old code:
+    1. The structure-fit checks still read the 要点 list, so a textbook article with no list of its own passed on it. They now read the article without it.
+    2. The fix of finding 3 above stopped matching an author section with a child section before its heading, so an old portrait stayed next to the new one. The section is now found by nesting (section 3h), which also keeps the body when one section wraps the whole article.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
