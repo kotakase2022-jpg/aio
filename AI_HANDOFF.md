@@ -24,8 +24,8 @@
 - 2026-12-17 00:13 JST, the owner's decisions: merge PR #66; merge and release PR #67 after the CodeRabbit review; ask Aizawa before switching the production model to gpt-6.3-astra; draft a reply to Aizawa without sending it.
 - 2026-12-22: Aizawa approved PR #67 and the switch to gpt-6.3-astra, relayed by the owner, who asked for the implementation and release. Aizawa also asked about the 【要点】 list at the end (section 3h): it was an AIO fallback added only when the body had no list. PR kotakase2022-jpg/aio#68 (branch `claude/dec22-key-takeaways`) makes it a form setting (default なし) that places the list right after the intro.
 - 2026-12-22, released on the owner's request (section 2): PR #67 with the model switch to gpt-6.3-astra at 18:55 JST, then PR #68 at 21:08 JST. Production is `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ`. The owner sent Aizawa the reply that evening (answers about 【要点】, the new setting, the model switch).
-- 2026-12-22 evening: a separate review of the two commits merged without a CodeRabbit review (`3e11c22`, `6553a7a`) found no regression and four edge cases in the author-block replacement and an opening check. Branch `claude/dec22-review-followups` fixes them (section 7).
-- Last updated: 2026-12-22 22:00 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec22-key-takeaways`: branch `claude/dec22-review-followups` on `main` after PR #69)
+- 2026-12-22 evening: a separate review of the two commits merged without a CodeRabbit review (`3e11c22`, `6553a7a`) found no regression and four edge cases in the author-block replacement and an opening check. PR kotakase2022-jpg/aio#70 fixes three of them (section 7); it was released at 22:23 JST. Production is `dpl_FNfsdFzZZrLh3n8pRcdkd2ZE9CSB`.
+- Last updated: 2026-12-22 22:30 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec22-key-takeaways`: `main` after PR #70)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -107,6 +107,11 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Sign-in-free checks at 21:08 JST: the same results as at 18:56 (307 to /demo-login, the login form 200, 401 on the six API calls).
   - Not checked: a generation on production with 「導入文の直後の要点」 あり (paid, and it would add a job to Aizawa's logs).
   - Rollback of the 要点 change only = promote `dpl_2BgY4tF2o6UQ4CYx9CKNSSj8RV8h` (PR #67, gpt-6.3-astra). Of both changes = the PR #67 rollback above.
+- PR kotakase2022-jpg/aio#70 (fixes from the separate review, section 7) squash-merged as `132cf51` at 22:22 JST on 2026-12-22, and released at 22:23 JST. Its tree is identical to the PR head `3b532e9`; CI PASS on `3b532e9`.
+  - Method: the same as PR #68, from a clean detached worktree at `132cf51`; `OPENAI_TEXT_MODEL` unchanged (`gpt-6.3-astra`). Production is now `dpl_FNfsdFzZZrLh3n8pRcdkd2ZE9CSB`.
+  - 214 files, the same as the local tree after `.vercelignore` except `.gitignore`. Build READY: Compiled successfully, 20 static pages, 17 API routes, no error lines. Before the promote, the production target was still `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ`.
+  - Promote: 201 at 22:23:50 JST; the production target and the `aio-article-generator.vercel.app` alias point to the new deployment. Sign-in-free checks at 22:24 JST: the same results as at 18:56.
+  - Rollback of this change only = promote `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ` (PR #68).
 
 ## 3. What Was Done
 - ③ cursor pagination for generation logs: `GET /api/generation-logs?cursor=&limit=` returns `{ logs, nextCursor, complete }`; first-page URL unchanged. Stable order = creation time desc + id (saving/posting no longer moves a log between pages). Supabase direct: SQL keyset; gateway (production): pages inside the existing `list_jobs` window (100 jobs / 400 newest-updated rows) and reports `complete:false` when that window is full; local: in-memory keyset. UI: 「さらに古いログを表示（20件ずつ）」, count badge, end/incomplete notices, load-more error keeps the list, automatic refresh keeps the loaded range (≤100).
@@ -485,6 +490,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   3. An author heading in a child section of its own (`<section><section><h2>この記事の執筆者</h2></section><div>…</div></section>`) removes only that child, so the old portrait stays (as before `6553a7a`). Not fixed: the first fix (`4fa3bf4`) went up to the section around it, and CodeRabbit (Major) and the Codex review both found that this removes article text when that section also holds the article. The next commit reverted it, with a test of their case.
   4. `opening-heading-angle` read the H1 as part of the intro, unlike the other opening checks after `3e11c22`. It now reads the intro without the H1 and the 要点 list.
   - Review of `4fa3bf4` on PR #70 (22:02–22:10 JST): the Codex review (P1) and CodeRabbit (1 Major, 1 Minor) on fix 3, as above. The Minor (an HTML comment or an empty element next to the heading defeated the "only the heading" test) concerned the same code and went with it. Each change left in the PR now removes less than `main` does.
+  - Review of `3b532e9`, the revert: the Codex review had no findings (22:15 JST); CodeRabbit skipped it (rate limit). Both threads were resolved after the revert. Squash-merged as `132cf51` at 22:22 JST after CI PASS on `3b532e9`; `npm run quality` passed on `4fa3bf4` (unit 747, contract 15, E2E 91, build), and lint and unit 747 on `3b532e9`.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -561,6 +567,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 ## 10. Next Recommended Action
 0. 12/22 (section 3h): PR #67, the switch to gpt-6.3-astra and PR #68 (要点 setting) are released (section 2).
    - The reply to Aizawa (the answers about 【要点】, the new setting and the model switch) was sent by the owner on 12/22.
+   - Production since 22:23 JST: `dpl_FNfsdFzZZrLh3n8pRcdkd2ZE9CSB` (PR #70). Left on purpose: an author heading in a section of its own can show the author twice (section 3h).
    - Watch the first production jobs under gpt-6.3-astra for time (Vercel limit 300 s) and length. If they run too long, revert the model as in section 2.
    - Next candidates from Aizawa's 12/16 report are listed at the end of section 3g.
 0. 12/16 (section 3g): Aizawa checked PR #63 (released 12/15) and still finds the Japanese unnatural. The owner decided on 12/17:
