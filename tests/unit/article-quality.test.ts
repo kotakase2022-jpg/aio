@@ -1613,6 +1613,34 @@ describe("evaluateArticleQuality", () => {
     );
   });
 
+  test("does not take an H1 in the body for the intro", () => {
+    const title = "<h1>資金繰りが悪化したときの相談先と、相談の前にそろえておく資料の一覧</h1>";
+    const shortIntro =
+      "<p>資金繰りが苦しくなったときに頼れる相談先を、急ぎの度合いと費用の目安で選べるように並べました。</p>";
+    const backgroundLead = evaluateArticleQuality(
+      `${title}<p>近年、資金繰りに悩む中小企業が増えています。売上が落ちた月や大きな支払いが重なった月には、手元の現金が足りなくなることがあります。打てる手は、早く気づくほど増えます。</p>${naturalSections}`,
+    );
+    const shortLead = evaluateArticleQuality(`${title}${shortIntro}${naturalSections}`);
+    const shortLeadWithoutSections = evaluateArticleQuality(`${title}${shortIntro}`);
+    const substantialLead = evaluateArticleQuality(`${title}${naturalLead}${naturalSections}`);
+
+    expect(backgroundLead.checks).toContainEqual(
+      expect.objectContaining({ id: "answer-first", passed: false }),
+    );
+    expect(backgroundLead.checks).toContainEqual(
+      expect.objectContaining({ id: "generic-opening-frame", passed: false }),
+    );
+    expect(shortLead.checks).toContainEqual(
+      expect.objectContaining({ id: "answer-first", passed: false }),
+    );
+    expect(shortLeadWithoutSections.checks).toContainEqual(
+      expect.objectContaining({ id: "answer-first", passed: false }),
+    );
+    expect(substantialLead.checks).toContainEqual(
+      expect.objectContaining({ id: "answer-first", passed: true }),
+    );
+  });
+
   test("does not count a long enough section as thin for naming few kinds of detail", () => {
     // No section names a number, a field example, a criterion, a risk, a cost or a source.
     const result = evaluateArticleQuality(`${naturalLead}${naturalSections}`);
@@ -1659,6 +1687,24 @@ describe("evaluateArticleQuality", () => {
     );
     expect(result.improvements.join(" ")).toContain("薄いセクションが多くあります（例: 現金が足りなくなる前に打てる手、返済の猶予を頼む、売掛金の入金を早める）");
     expect(result.improvements.join(" ")).toContain("本文が短い見出しには、その見出しで読者が知りたい説明や具体例を書き足してください");
+  });
+
+  test("does not count the titles of H3s as text of the H2 above them", () => {
+    // With the title of its H3, the H2 would reach 70 characters; its text alone does not.
+    const result = evaluateArticleQuality(`
+      ${naturalLead}
+      <h2>現金が足りなくなる前に打てる手</h2>
+      <h3>取引銀行に返済の猶予を頼む前にそろえておく資料の一覧</h3>
+      <p>資金繰りの表と、売上が戻る理由を書いたメモを用意します。返済を再開できる時期も書き添えます。</p>
+      ${naturalSections}
+    `);
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "section-specificity", passed: false }),
+    );
+    expect(result.improvements.join(" ")).toContain(
+      "薄いセクションが多くあります（例: 現金が足りなくなる前に打てる手、取引銀行に返済の猶予を頼む前にそろえておく資料の一覧）",
+    );
   });
 
   test("points verbose predicates to a short predicate that fits, without stock verbs", () => {

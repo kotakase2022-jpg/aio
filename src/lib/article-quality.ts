@@ -519,8 +519,11 @@ export function evaluateArticleQuality(
   const hasLowGenericOpeningDensity = genericOpeningPhraseHits <= 1;
   const openingBeforeFirstHeading = extractTextBeforeFirstHeading(html);
   const openingBeforeFirstHeadingHasDefinition = hasDefinitionStyleText(openingBeforeFirstHeading);
-  // Without any H2/H3, the opening of the article is its intro.
-  const answerFirstLead = /<h[23][^>]*>/i.test(html) ? openingBeforeFirstHeading : openingText;
+  // An H1 in the body is the title, not the intro. Without any H2/H3, the opening of the article is its intro.
+  const leadHtml = removeH1Html(html);
+  const answerFirstLead = /<h[23][^>]*>/i.test(leadHtml)
+    ? extractTextBeforeFirstHeading(leadHtml)
+    : normalizeText(stripHtml(leadHtml)).slice(0, 420);
   // Boilerplate later in the intro is left to generic-opening-frame, so it costs one check, not two.
   const hasAnswerFirstLead =
     countVisibleCharacters(answerFirstLead) >= minimumAnswerFirstLeadCharacters &&
@@ -1622,6 +1625,10 @@ function extractTextBeforeFirstHeading(html: string) {
   return normalizeText(stripHtml(openingHtml));
 }
 
+function removeH1Html(html: string) {
+  return html.replace(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi, " ");
+}
+
 function hasDefinitionStyleText(value: string) {
   return /(とは|を指します|を意味します|\bmeans\b|\brefers to\b)/i.test(value);
 }
@@ -1654,11 +1661,13 @@ function extractHeadingSections(html: string) {
       const level = Number(match[1]);
       // A section runs to the next heading of the same or a higher level. An H2 that goes straight
       // into its H3s therefore holds their text and is not thin for having no text of its own.
+      // The titles of those H3s are not text of the H2, so a long title cannot hide a thin section.
       const next = matches.slice(index + 1).find((candidate) => Number(candidate[1]) <= level);
       const heading = normalizeText(stripHtml(match[2] ?? ""));
       const bodyStart = (match.index ?? 0) + match[0].length;
       const bodyEnd = next?.index ?? html.length;
-      const bodyText = normalizeText(stripHtml(html.slice(bodyStart, bodyEnd)));
+      const bodyHtml = html.slice(bodyStart, bodyEnd).replace(/<h[23][^>]*>[\s\S]*?<\/h[23]>/gi, " ");
+      const bodyText = normalizeText(stripHtml(bodyHtml));
 
       return {
         heading,

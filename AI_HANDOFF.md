@@ -249,7 +249,8 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - 確認 is frequent with both models: 15–24 times per article with gpt-5.5, 17–25 with gpt-6.3-astra.
   - Where the input fixed the title (② and ③), gpt-6.3-astra kept it. The 要点 list, which the tool appends only when the body has no list, was appended to ② and ③ of gpt-5.5; gpt-6.3-astra wrote its own lists.
 - Switching the production model is the owner's decision (not done):
-  - The model is the Production env var `OPENAI_TEXT_MODEL` (`getTextModel()`, default gpt-5.5). Its current value was not read. A switch sets it to `gpt-6.3-astra` and redeploys; reverting sets it back and redeploys, or promotes the previous deployment.
+  - The model is the Production env var `OPENAI_TEXT_MODEL` (`getTextModel()`, default gpt-5.5). Its current value was not read. A switch records the value before the switch, sets it to `gpt-6.3-astra` and redeploys.
+  - Reverting sets `OPENAI_TEXT_MODEL` back to the recorded value and redeploys. Promoting the previous deployment alone is not enough: it brings the old model back at once, but the env var still holds `gpt-6.3-astra`, so the next release would switch the model again. After a promote, set the env var back too (CodeRabbit on PR #67).
   - The app sends neither `reasoning` nor `temperature` (`src/lib/server/openai.ts`). gpt-6.3-astra accepts no temperature, no top_p and no effort `none`, so only the name changes; the trial ran that way.
   - Price per 1M tokens (OpenAI docs, 12/16): gpt-6.3-astra input $8, cached $0.40, output $40; gpt-5.5 $5, $0.50, $30. About 1.3–1.6 times the cost per article.
   - Time: the three production jobs took 208, 211 and 213 s from start to completion, with 2 images; the limit is Vercel's 300 s. The body time of gpt-5.5 alone is not recorded, so the headroom with gpt-6.3-astra is unknown. Watch the first jobs after a switch.
