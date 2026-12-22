@@ -22,6 +22,7 @@
 - 2026-12-15: dependency audit, a task separate from the customer work. PR kotakase2022-jpg/aio#66 (branch `claude/dec15-dependency-audit`) updates the dev-only packages within their ranges and leaves the production cheerio chain as it is (section 6). Merged as `c3591c0` on 12/17 at 00:14 JST, on the owner's decision. It needed no release of its own, because only dev-only packages change; the next release is built with it.
 - 2026-12-16: Aizawa reported that the generated Japanese still reads unnaturally (section 3g). A local trial of gpt-6.3-astra with the current prompt wrote no 「〜とは〜を指します」 opening but scored 68 on every run, held down by the keyword checks. PR kotakase2022-jpg/aio#67 (branch `claude/dec16-natural-score`) changes those two checks and the prompt's verb examples.
 - 2026-12-17 00:13 JST, the owner's decisions: merge PR #66; merge and release PR #67 after the CodeRabbit review; ask Aizawa before switching the production model to gpt-6.3-astra; draft a reply to Aizawa without sending it.
+- 2026-12-22: Aizawa approved PR #67 and the switch to gpt-6.3-astra, relayed by the owner, who asked for the implementation and release. Aizawa also asked about the 【要点】 list at the end (section 3h): it was an AIO fallback added only when the body had no list. The branch `claude/dec22-key-takeaways` makes it a form setting (default なし) that places the list right after the intro.
 - Last updated: 2026-12-17 00:20 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec16-natural-score`: `main` with PR #66 merged into PR #67)
 
 ## 1. Current Goal
@@ -281,6 +282,25 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   4. The overuse of 確認 (both models).
   5. A proofreading pass after generation (suggested on 12/16; it adds cost and time).
   6. The longer bodies of gpt-6.3-astra.
+
+## 3h. Aizawa 12/22: the model switch and the 要点 list (branch `claude/dec22-key-takeaways`)
+- Aizawa's message of 12/22, relayed by the owner in chat:
+  - The prompt change (PR #67) and the switch to gpt-6.3-astra are fine.
+  - They delete the 【要点】 list that sometimes appears at the end, because their closing text (文末の結び) already ends the article.
+  - They asked whether it is generated on purpose for AIO, and why it appears only sometimes.
+  - If it is on purpose for AIO, they want: a setting for whether it is generated; when generated, placed right after the intro, not at the end; and a short summary of the conclusion and the key points. If it is not on purpose, they want it never generated.
+- What the code did (since `6a4d7f0`, Codex, 2026-07-08, "Stabilize live OpenAI article quality"):
+  - `ensureGeneratedBodyStructure` appended `<section class="aio-key-takeaways"><h2>要点</h2><ul>…</ul></section>` to the end of the body, only when the body had no `ul`/`ol` and the model returned `key_takeaways`. The handoff of that commit calls it a managed fallback for a missing takeaway list.
+  - Its purpose was AIO structure: the `structured-elements` check (構造要素) passes on a list or on 3+ question headings.
+  - So it appeared only when the model wrote no list of its own. gpt-6.3-astra usually writes lists, so in the 12/16 trial it was added to gpt-5.5's articles ② and ③ only.
+  - The items were the model's `key_takeaways`, which the prompt did not describe as a summary of the conclusion.
+- Change on the branch (Aizawa's "on purpose" option):
+  - New form setting 「導入文の直後の要点」 (`keyTakeawaysMode`: `none` | `on`, default `none`). It is sent with the form, saved in `inputPayload`, restored when a log is reopened and kept on regeneration. A form without it (older drafts and API callers) gets `none`.
+  - `on`: the tool always places the 要点 list right before the first top-level element that is or holds an H2/H3, i.e. right after the intro (after an H1 too). Without any H2/H3 it goes after the first paragraph. At most 5 items, escaped. It is not added twice.
+  - `none`: no 要点 list, whether or not the body has a list. An article without a list and with fewer than 3 question headings then fails `structured-elements`, as the check says.
+  - The prompt (`buildPresentationInstruction`) tells the model whether the list is shown. When shown: 3–5 key_takeaways that state the conclusion and the key points, one short sentence each (about 60 characters), only from body_html, no 要点 or summary list in body_html, not repeating closingText. When not shown: key_takeaways stay internal (they still feed the image prompts).
+  - Scoring: the 要点 section is left out of the article's headings (first heading, `editorial-headings`) and of `removeAuxiliaryQualityHtml` (sections, prose length, structure checks). Its list still counts for `structured-elements`.
+  - Stored articles keep their body as stored, with or without a list at the end.
 
 ## 4. Files Changed
 - `src/lib/server/generation-jobs.ts`, `src/lib/server/article-generation-job-runner.ts`, `src/lib/server/drafts.ts`, `src/types/aio.ts`

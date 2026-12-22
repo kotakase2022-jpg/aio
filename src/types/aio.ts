@@ -28,6 +28,9 @@ export type ArticleStructure = "auto" | "textbook" | "faq" | "case" | "compariso
 
 export type ArticleElementMode = "auto" | "on" | "none";
 
+/** Whether the tool places a 要点 list of the key takeaways right after the intro. */
+export type KeyTakeawaysMode = "on" | "none";
+
 export type VisualToneInput = {
   mode: VisualToneMode;
   preset?: string;
@@ -189,6 +192,7 @@ export type ArticleFormPayload = {
   structureInstruction?: string;
   tableMode?: ArticleElementMode;
   supplementalFaqMode?: ArticleElementMode;
+  keyTakeawaysMode?: KeyTakeawaysMode;
   primaryInfoTypes?: import("@/lib/primary-information").PrimaryInformationType[];
   primaryInfo?: string;
   closingText: string;

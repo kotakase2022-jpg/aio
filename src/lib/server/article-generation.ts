@@ -9,7 +9,14 @@ import {
   type AbsorbedSourceItem,
   type SourceCollectionInput,
 } from "@/lib/article-sources";
-import { buildPresentationInstruction, convertTablesToProse, readArticleStructure, readElementMode, resolveArticleStructure } from "@/lib/article-presentation";
+import {
+  buildPresentationInstruction,
+  convertTablesToProse,
+  readArticleStructure,
+  readElementMode,
+  readKeyTakeawaysMode,
+  resolveArticleStructure,
+} from "@/lib/article-presentation";
 import { evaluatePublicationReadiness } from "@/lib/publication-quality";
 import { articleGenerationSchema } from "@/lib/server/ai-schemas";
 import { createStructuredResponse } from "@/lib/server/openai";
@@ -25,6 +32,7 @@ import { compactOptionalText, truncateText } from "@/lib/utils";
 import type {
   ArticleGenerationResult,
   AudienceType,
+  KeyTakeawaysMode,
   SourceItem,
 } from "@/types/aio";
 
@@ -112,7 +120,7 @@ export async function generateAioArticle(payload: ArticleGenerationPayload): Pro
     ].join("\n"),
     input: JSON.stringify({
       task:
-        "AIO記事を日本語で生成してください。現在のフォーム入力、structureInstruction、regenerationInstructionから全文生成します。想定読者に役割名や職種名がある場合は自然な言い換えで読者の立場を反映してください。読者・構成・tableMode・supplementalFaqModeを優先してください。FAQ型は本文そのものを質問H2と回答中心にし、faq_itemsは末尾の補足FAQだけに使用します。表・補足FAQは自動/あり/なしの指定に従い、なしなら生成しません。入力の条件・対象・例外は要約・要点・表・FAQでも保持し、制作過程の説明は編集者用improvementsにだけ記載してください。本文・見出し・FAQでは参照元や競合の機関名・資料名に触れず（制度名・申請先・相談窓口など説明に必要な名称は除く）、出典はsourcesにだけ入れてください。本文はHTML込み9000文字以内、表示文字数はwordCountを目標の90〜110%、上限130%とします。結び文章は自然に反映し、image_promptsはimageCount枚（0なら空配列）返してください。",
+        "AIO記事を日本語で生成してください。現在のフォーム入力、structureInstruction、regenerationInstructionから全文生成します。想定読者に役割名や職種名がある場合は自然な言い換えで読者の立場を反映してください。読者・構成・tableMode・supplementalFaqMode・keyTakeawaysModeを優先してください。FAQ型は本文そのものを質問H2と回答中心にし、faq_itemsは末尾の補足FAQだけに使用します。表・補足FAQは自動/あり/なしの指定に従い、なしなら生成しません。入力の条件・対象・例外は要約・要点・表・FAQでも保持し、制作過程の説明は編集者用improvementsにだけ記載してください。本文・見出し・FAQでは参照元や競合の機関名・資料名に触れず（制度名・申請先・相談窓口など説明に必要な名称は除く）、出典はsourcesにだけ入れてください。本文はHTML込み9000文字以内、表示文字数はwordCountを目標の90〜110%、上限130%とします。結び文章は自然に反映し、image_promptsはimageCount枚（0なら空配列）返してください。",
       payload: compactPayload,
     }),
     timeoutMs: ARTICLE_GENERATION_TIMEOUT_MS,
@@ -133,9 +141,10 @@ export async function generateAioArticle(payload: ArticleGenerationPayload): Pro
     generationSourceInput(payload, generatedSources),
   );
   const sourceUrls = renderableSources.map((source) => source.url);
-  const sanitizedBodyHtml = ensureGeneratedBodyStructure(
+  const sanitizedBodyHtml = placeKeyTakeaways(
     appendFaqBlockWhenNeeded(absorbedSources.html, []),
-    result,
+    result.key_takeaways,
+    compactPayload.form.keyTakeawaysMode,
   );
   // Evaluate the article as it is exported: body, supplemental FAQ, then 参考資料・出典.
   const finalHtmlForEvaluation = appendManagedSourceBlock(
@@ -299,23 +308,36 @@ export function normalizeSelfEvaluationScore(score: number) {
   return boundedScore;
 }
 
-function ensureGeneratedBodyStructure(html: string, result: ArticleGenerationResult) {
-  let nextHtml = html.trim();
+/**
+ * Places the key takeaways as a 要点 list right after the intro, only when the form asks for it.
+ * The intro ends at the first H2/H3; an H1 in the body is the title, not a section.
+ */
+function placeKeyTakeaways(html: string, takeaways: string[], mode: KeyTakeawaysMode) {
+  const body = html.trim();
+  const items = takeaways.map((item) => item.trim()).filter(Boolean).slice(0, 5);
+  if (mode !== "on" || items.length === 0 || /\baio-key-takeaways\b/.test(body)) {
+    return body;
+  }
 
-  if (!/<(?:ul|ol)[\s>]/i.test(nextHtml) && result.key_takeaways.length > 0) {
-    const items = result.key_takeaways
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .slice(0, 5)
-      .map((item) => `<li>${escapeHtml(item)}</li>`)
-      .join("");
-
-    if (items) {
-      nextHtml = `${nextHtml}\n<section class="aio-key-takeaways"><h2>要点</h2><ul>${items}</ul></section>`;
+  const block = `<section class="aio-key-takeaways"><h2>要点</h2><ul>${items
+    .map((item) => `<li>${escapeHtml(item)}</li>`)
+    .join("")}</ul></section>`;
+  const $ = cheerio.load(body, null, false);
+  const topLevel = $.root().children().toArray();
+  const firstSection = topLevel.find((node) => $(node).is("h2, h3") || $(node).find("h2, h3").length > 0);
+  if (firstSection) {
+    $(firstSection).before(block);
+  } else {
+    // Without any H2/H3, the intro is the first paragraph.
+    const firstParagraph = topLevel.find((node) => $(node).is("p"));
+    if (firstParagraph) {
+      $(firstParagraph).after(block);
+    } else {
+      $.root().append(block);
     }
   }
 
-  return nextHtml;
+  return $.root().html()?.trim() ?? body;
 }
 
 /** FAQ and 参考資料・出典 headings belong to blocks the tool renders, not to the body outline. */
@@ -426,6 +448,7 @@ function compactForm(form: Record<string, unknown>) {
     structureInstruction: typeof form.structureInstruction === "string" ? form.structureInstruction : "",
     tableMode: readElementMode(form.tableMode),
     supplementalFaqMode: readElementMode(form.supplementalFaqMode),
+    keyTakeawaysMode: readKeyTakeawaysMode(form.keyTakeawaysMode),
     primaryInfo:
       typeof form.primaryInfo === "string"
         ? compactEvidenceText(form.primaryInfo, 3600)

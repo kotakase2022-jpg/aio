@@ -554,7 +554,7 @@ export function evaluateArticleQuality(
   const hasTargetLengthAlignment =
     !lengthRange ||
     (visibleCharacterCount >= lengthRange.min && visibleCharacterCount <= lengthRange.max);
-  const headings = extractHeadings(html);
+  const headings = extractHeadings(removeKeyTakeawaysHtml(html));
   const firstHeading = headings[0] ?? "";
   const hasDistinctFirstHeadingAngle =
     !openingBeforeFirstHeadingHasDefinition ||
@@ -1115,12 +1115,20 @@ function stripHtml(html: string) {
 }
 
 function removeAuxiliaryQualityHtml(html: string) {
-  return html
+  return removeKeyTakeawaysHtml(html)
     .replace(
       /<section\b[^>]*class=(["'])[^"']*\baio-(?:faq|author|source)-block\b[^"']*\1[^>]*>[\s\S]*?<\/section>/gi,
       " ",
     )
     .replace(/<h[23][^>]*>\s*(?:FAQ(?:[:：][\s\S]*?)?|よくある質問(?:[（(]FAQ[）)])?|この記事の執筆者|参照元|参考資料・出典)\s*<\/h[23]>[\s\S]*?(?=<h[12]\b|$)/gi, " ");
+}
+
+/** The 要点 list after the intro repeats the body; it is not a section of the article. */
+function removeKeyTakeawaysHtml(html: string) {
+  return html.replace(
+    /<section\b[^>]*class=(["'])[^"']*\baio-key-takeaways\b[^"']*\1[^>]*>[\s\S]*?<\/section>/gi,
+    " ",
+  );
 }
 
 function removeManagedSourceBlockHtml(html: string) {

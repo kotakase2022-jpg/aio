@@ -287,7 +287,7 @@ describe("generateAioArticle", () => {
     });
 
     const result = await generateAioArticle({
-      form: sampleFormPayload,
+      form: { ...sampleFormPayload, keyTakeawaysMode: "on" },
       fetchedReferences: [],
       fetchedCompetitors: [],
       competitorResearch: null,
@@ -295,6 +295,8 @@ describe("generateAioArticle", () => {
 
     expect(result.body_html).toContain("aio-key-takeaways");
     expect(result.body_html).toContain("<ul>");
+    // The body has no intro, so the 要点 list comes before its first heading.
+    expect(result.body_html.indexOf("aio-key-takeaways")).toBeLessThan(result.body_html.indexOf("<h2>一人親方労災"));
     expect(result.body_html).not.toContain("aio-faq-block");
     expect(result.body_html).not.toContain("aio-source-block");
     expect(result.sources.map((item) => item.url)).toContain("https://example.com/reference");
@@ -303,6 +305,77 @@ describe("generateAioArticle", () => {
       question: "一人親方はいつ加入条件を確認すべきですか",
       answer: "業務開始日と補償開始日の前に、業務実態と費用負担者を確認します。",
     });
+  });
+
+  test("places the 要点 list right after the intro when it is on, even when the body has its own list", async () => {
+    const { createStructuredResponse } = await import("@/lib/server/openai");
+    const { generateAioArticle } = await import("@/lib/server/article-generation");
+    const intro = "<p>資金繰りが苦しいときは、支払日と入金日のずれを先に確かめると、取れる手が見えてきます。</p>";
+    const sections =
+      "<h2>最初に確かめる支払日</h2><p>来月までの支払いを日付の順に書き出します。</p><ul><li>仕入れ</li><li>給与</li></ul><h2>相談先の選び方</h2><p>急ぐ度合いで相談先を選びます。</p>";
+    vi.mocked(createStructuredResponse).mockResolvedValueOnce({
+      ...sampleArticleResult,
+      body_html: `${intro}${sections}`,
+      key_takeaways: ["支払日と入金日のずれを先に確かめる", "急ぐ度合いで相談先を選ぶ", "<b>条件</b>は個別に確かめる", "四", "五", "六"],
+    });
+
+    const result = await generateAioArticle({
+      form: { ...deltaNov11Form, keyTakeawaysMode: "on" },
+      fetchedReferences: [],
+      fetchedCompetitors: [],
+    });
+
+    expect(result.body_html).toContain(
+      `${intro}<section class="aio-key-takeaways"><h2>要点</h2><ul><li>支払日と入金日のずれを先に確かめる</li><li>急ぐ度合いで相談先を選ぶ</li><li>&lt;b&gt;条件&lt;/b&gt;は個別に確かめる</li><li>四</li><li>五</li></ul></section><h2>最初に確かめる支払日</h2>`,
+    );
+    expect(result.body_html.match(/aio-key-takeaways/g)).toHaveLength(1);
+    expect(result.body_html).not.toContain("<li>六</li>");
+    expect(vi.mocked(createStructuredResponse).mock.calls.at(-1)?.[0].instructions).toContain("Key takeaways: shown.");
+  });
+
+  test.each([{ keyTakeawaysMode: "none" }, {}])(
+    "adds no 要点 list when it is not on (%o), even when the body has no list",
+    async (setting) => {
+      const { createStructuredResponse } = await import("@/lib/server/openai");
+      const { generateAioArticle } = await import("@/lib/server/article-generation");
+      vi.mocked(createStructuredResponse).mockResolvedValueOnce({
+        ...sampleArticleResult,
+        body_html: "<p>資金繰りが苦しいときは、支払日と入金日のずれを先に確かめます。</p><h2>最初に確かめる支払日</h2><p>来月までの支払いを書き出します。</p>",
+        key_takeaways: ["支払日と入金日のずれを先に確かめる"],
+      });
+
+      const result = await generateAioArticle({
+        form: { ...deltaNov11Form, ...setting },
+        fetchedReferences: [],
+        fetchedCompetitors: [],
+      });
+
+      expect(result.body_html).not.toContain("aio-key-takeaways");
+      expect(result.body_html).not.toContain("要点");
+      const call = vi.mocked(createStructuredResponse).mock.calls.at(-1)?.[0];
+      expect(call?.instructions).toContain("Key takeaways: not shown.");
+      expect(JSON.parse(call!.input).payload.form.keyTakeawaysMode).toBe("none");
+    },
+  );
+
+  test("places the 要点 list after the first paragraph of a body without H2/H3", async () => {
+    const { createStructuredResponse } = await import("@/lib/server/openai");
+    const { generateAioArticle } = await import("@/lib/server/article-generation");
+    vi.mocked(createStructuredResponse).mockResolvedValueOnce({
+      ...sampleArticleResult,
+      body_html: "<p>導入の段落です。</p><p>二つ目の段落です。</p>",
+      key_takeaways: ["導入の要点"],
+    });
+
+    const result = await generateAioArticle({
+      form: { ...deltaNov11Form, keyTakeawaysMode: "on" },
+      fetchedReferences: [],
+      fetchedCompetitors: [],
+    });
+
+    expect(result.body_html).toContain(
+      '<p>導入の段落です。</p><section class="aio-key-takeaways"><h2>要点</h2><ul><li>導入の要点</li></ul></section><p>二つ目の段落です。</p>',
+    );
   });
 
   test("treats whitespace-only primary information as missing before article generation", async () => {

@@ -1689,6 +1689,23 @@ describe("evaluateArticleQuality", () => {
     expect(result.improvements.join(" ")).toContain("本文が短い見出しには、その見出しで読者が知りたい説明や具体例を書き足してください");
   });
 
+  test("does not take the 要点 list after the intro for a section or a heading of the article", () => {
+    const keyTakeaways =
+      '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>現金が足りなくなる週を先に見つける</li><li>猶予を頼む前に資料をそろえる</li></ul></section>';
+    const thinSection = "<h2>相談の前に</h2><p>短い。</p>";
+    const withTakeaways = evaluateArticleQuality(`${naturalLead}${keyTakeaways}${naturalSections}`);
+    const thinWithTakeaways = evaluateArticleQuality(`${naturalLead}${keyTakeaways}${thinSection}${naturalSections}`);
+    const thinWithoutTakeaways = evaluateArticleQuality(`${naturalLead}${thinSection}${naturalSections}`);
+    const checksOf = (result: ReturnType<typeof evaluateArticleQuality>, ids: string[]) =>
+      ids.map((id) => [id, result.checks.find((check) => check.id === id)?.passed]);
+    const ids = ["answer-first", "section-specificity", "editorial-headings"];
+
+    expect(checksOf(withTakeaways, ids)).toEqual(ids.map((id) => [id, true]));
+    // One thin section stays allowed with three others; the 要点 list is not counted as a fourth.
+    expect(checksOf(thinWithTakeaways, ids)).toEqual(checksOf(thinWithoutTakeaways, ids));
+    expect(withTakeaways.checks).toContainEqual(expect.objectContaining({ id: "structured-elements", passed: true }));
+  });
+
   test("does not count the titles of H3s as text of the H2 above them", () => {
     // With the title of its H3, the H2 would reach 70 characters; its text alone does not.
     const result = evaluateArticleQuality(`
