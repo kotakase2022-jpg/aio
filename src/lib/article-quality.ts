@@ -521,7 +521,7 @@ export function evaluateArticleQuality(
   const hasSpecificOpeningFrame = genericOpeningHits.length === 0;
   const genericOpeningPhraseHits = countPhraseHits(openingText, genericPhrases);
   const hasLowGenericOpeningDensity = genericOpeningPhraseHits <= 1;
-  const openingBeforeFirstHeading = extractTextBeforeFirstHeading(removeKeyTakeawaysHtml(html));
+  const openingBeforeFirstHeading = extractTextBeforeFirstHeading(leadHtml);
   const openingBeforeFirstHeadingHasDefinition = hasDefinitionStyleText(openingBeforeFirstHeading);
   // Without any H2/H3, the opening of the article is its intro.
   const answerFirstLead = /<h[23][^>]*>/i.test(leadHtml)

@@ -23,8 +23,9 @@
 - 2026-12-16: Aizawa reported that the generated Japanese still reads unnaturally (section 3g). A local trial of gpt-6.3-astra with the current prompt wrote no 「〜とは〜を指します」 opening but scored 68 on every run, held down by the keyword checks. PR kotakase2022-jpg/aio#67 (branch `claude/dec16-natural-score`) changes those two checks and the prompt's verb examples.
 - 2026-12-17 00:13 JST, the owner's decisions: merge PR #66; merge and release PR #67 after the CodeRabbit review; ask Aizawa before switching the production model to gpt-6.3-astra; draft a reply to Aizawa without sending it.
 - 2026-12-22: Aizawa approved PR #67 and the switch to gpt-6.3-astra, relayed by the owner, who asked for the implementation and release. Aizawa also asked about the 【要点】 list at the end (section 3h): it was an AIO fallback added only when the body had no list. PR kotakase2022-jpg/aio#68 (branch `claude/dec22-key-takeaways`) makes it a form setting (default なし) that places the list right after the intro.
-- 2026-12-22, released on the owner's request (section 2): PR #67 with the model switch to gpt-6.3-astra at 18:55 JST, then PR #68 at 21:08 JST. Production is `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ`. A reply to Aizawa is drafted for the owner; nothing has been sent.
-- Last updated: 2026-12-22 20:50 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec22-key-takeaways`: PR #68 on `main` after PR #67)
+- 2026-12-22, released on the owner's request (section 2): PR #67 with the model switch to gpt-6.3-astra at 18:55 JST, then PR #68 at 21:08 JST. Production is `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ`. The owner sent Aizawa the reply that evening (answers about 【要点】, the new setting, the model switch).
+- 2026-12-22 evening: a separate review of the two commits merged without a CodeRabbit review (`3e11c22`, `6553a7a`) found no regression and four edge cases in the author-block replacement and an opening check. Branch `claude/dec22-review-followups` fixes them (section 7).
+- Last updated: 2026-12-22 22:00 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec22-key-takeaways`: branch `claude/dec22-review-followups` on `main` after PR #69)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -316,7 +317,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - `none`: no 要点 list, whether or not the body has a list. An article without a list and with fewer than 3 question headings then fails `structured-elements`, as the check says.
   - The prompt (`buildPresentationInstruction`) tells the model whether the list is shown. When shown: 3–5 key_takeaways that state the conclusion and the key points, one short sentence each (about 60 characters), only from body_html, no 要点 or summary list in body_html, not repeating closingText. When not shown: key_takeaways stay internal (they still feed the image prompts).
   - Scoring: the 要点 section is left out of the article's headings (first heading, `editorial-headings`), of `removeAuxiliaryQualityHtml` (sections, prose length, structure checks) of the opening checks (answer-first, the first 420 characters, the text before the first heading) and of the structure-fit checks (教科書型 and the others: their list, definition and text). Its list still counts for `structured-elements`.
-  - Author block (`draft-html.ts`, `removeExistingAuthorProfileBlock`): when an uploaded portrait replaces an AI-written author section, the section removed is found by nesting (`findSectionOfHeading`): the innermost open section before the author heading, up to its own closing tag. Sections closed before the heading (the 要点 list) are skipped, child sections inside it are included, and a section with another heading before the author heading (a wrapper of the whole article) is left; then only the heading and what follows it up to the next heading or section are removed, as before. Before, the match started at the first `<section>` of the body, so the 要点 section near the top made it delete everything from there to the author heading in the preview, copy and export.
+  - Author block (`draft-html.ts`, `removeExistingAuthorProfileBlock`): when an uploaded portrait replaces an AI-written author section, the section removed is found by nesting (`findSectionOfHeading`): the innermost section still open at the author heading that holds more than the heading, up to its own closing tag. Sections closed before the heading (the 要点 list) are skipped, child sections inside it are included, and a section that holds only the heading is taken as part of the section around it. A section with another heading before the author heading, or a heading of its level or higher after it, is a wrapper of the whole article and is left; then only the heading and what follows it up to the next heading, section tag or `</section>` are removed. Trade-off: an AI-written author section whose author heading is an H3 and whose name is also an H3 is taken as a wrapper, so its name and bio stay next to the managed block (duplicated, nothing of the article lost). Before, the match started at the first `<section>` of the body, so the 要点 section near the top made it delete everything from there to the author heading in the preview, copy and export.
   - Stored articles keep their body as stored, with or without a list at the end.
 
 ## 4. Files Changed
@@ -478,6 +479,11 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
     1. The structure-fit checks still read the 要点 list, so a textbook article with no list of its own passed on it. They now read the article without it.
     2. The fix of finding 3 above stopped matching an author section with a child section before its heading, so an old portrait stayed next to the new one. The section is now found by nesting (section 3h), which also keeps the body when one section wraps the whole article.
   - CodeRabbit did not review `6553a7a`, the fix of those two (rate limit). The three open threads were resolved after their fixes. Squash-merged as `ea3d4a0` on 12/22 at 21:06 JST, after CI PASS and a local `npm run quality` on `6553a7a`, as part of the release the owner asked for on 12/22.
+- Separate review (Claude Code subagent, 12/22 21:57 JST) of `3e11c22` and `6553a7a`, the two commits CodeRabbit did not review: no regression; four edge cases, fixed on branch `claude/dec22-review-followups` with tests that fail on `main`:
+  1. When the author heading sits in a section that wraps the whole article, the fallback removal ran past the wrapper's `</section>` and removed what followed it (a CTA, for example). It now stops at `</section>` too.
+  2. A wrapper whose first heading is the author heading was removed whole, with the article (as before `6553a7a`). A heading of the author heading's level or higher after it now marks it as a wrapper.
+  3. An author heading in a child section of its own (`<section><section><h2>この記事の執筆者</h2></section><div>…</div></section>`) removed only that child, so the old portrait stayed (as before `6553a7a`). Such a section is now taken as part of the one around it.
+  4. `opening-heading-angle` read the H1 as part of the intro, unlike the other opening checks after `3e11c22`. It now reads the intro without the H1 and the 要点 list.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -553,7 +559,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 
 ## 10. Next Recommended Action
 0. 12/22 (section 3h): PR #67, the switch to gpt-6.3-astra and PR #68 (要点 setting) are released (section 2).
-   - Send Aizawa the reply after the owner approves it: the answers about 【要点】 (on purpose as an AIO fallback, added only when the body had no list), the new setting and the model switch. Nothing has been sent.
+   - The reply to Aizawa (the answers about 【要点】, the new setting and the model switch) was sent by the owner on 12/22.
    - Watch the first production jobs under gpt-6.3-astra for time (Vercel limit 300 s) and length. If they run too long, revert the model as in section 2.
    - Next candidates from Aizawa's 12/16 report are listed at the end of section 3g.
 0. 12/16 (section 3g): Aizawa checked PR #63 (released 12/15) and still finds the Japanese unnatural. The owner decided on 12/17:

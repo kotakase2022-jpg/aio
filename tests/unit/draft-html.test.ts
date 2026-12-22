@@ -584,7 +584,24 @@ describe("draft HTML rendering", () => {
       body: "<section><p>導入の段落です。</p><h2>本題</h2><p>保持する本文です。</p><h2>この記事の執筆者</h2><p>Test Author</p><p>[old author image]</p></section>",
       removed: "[old author image]",
     },
-  ])("replaces an AI-written author section in $name and keeps the body", ({ body, removed }) => {
+    {
+      name: "a section that wraps the article, with text after it",
+      body: "<section><p>導入の段落です。</p><h2>本題</h2><p>保持する本文です。</p><h2>この記事の執筆者</h2><p>Test Author</p><p>[old author image]</p></section><p>お問い合わせはこちら</p>",
+      removed: "[old author image]",
+      kept: "<p>保持する本文です。</p></section><p>お問い合わせはこちら</p>",
+    },
+    {
+      name: "a section that wraps the article and begins with the author heading",
+      body: "<section><h2>この記事の執筆者</h2><p>Test Author</p><p>[old author image]</p><h2>本題</h2><p>保持する本文です。</p></section>",
+      removed: "[old author image]",
+      kept: "<h2>本題</h2><p>保持する本文です。</p></section>",
+    },
+    {
+      name: "a section whose heading has a child section of its own",
+      body: '<p>保持する本文です。</p><section class="author"><section class="head"><h2>この記事の執筆者</h2></section><div><p>[old author image]</p><p>Test Author</p><p>Content Strategist</p></div></section>',
+      removed: "[old author image]",
+    },
+  ])("replaces an AI-written author section in $name and keeps the body", ({ body, removed, kept }) => {
     const html = buildDraftArticleHtml(
       createSampleDraft({
         editedBodyHtml: body,
@@ -601,6 +618,9 @@ describe("draft HTML rendering", () => {
     );
 
     expect(html).toContain("保持する本文です。");
+    if (kept) {
+      expect(html).toContain(kept);
+    }
     expect(html).not.toContain(removed);
     expect(html).toContain('src="https://app.example.com/uploads/authors/test-author.png"');
     expect(html.match(/この記事の執筆者/g)).toHaveLength(2);
