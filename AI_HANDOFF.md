@@ -23,7 +23,7 @@
 - 2026-12-16: Aizawa reported that the generated Japanese still reads unnaturally (section 3g). A local trial of gpt-6.3-astra with the current prompt wrote no 「〜とは〜を指します」 opening but scored 68 on every run, held down by the keyword checks. PR kotakase2022-jpg/aio#67 (branch `claude/dec16-natural-score`) changes those two checks and the prompt's verb examples.
 - 2026-12-17 00:13 JST, the owner's decisions: merge PR #66; merge and release PR #67 after the CodeRabbit review; ask Aizawa before switching the production model to gpt-6.3-astra; draft a reply to Aizawa without sending it.
 - 2026-12-22: Aizawa approved PR #67 and the switch to gpt-6.3-astra, relayed by the owner, who asked for the implementation and release. Aizawa also asked about the 【要点】 list at the end (section 3h): it was an AIO fallback added only when the body had no list. The branch `claude/dec22-key-takeaways` makes it a form setting (default なし) that places the list right after the intro.
-- Last updated: 2026-12-17 00:20 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec16-natural-score`: `main` with PR #66 merged into PR #67)
+- Last updated: 2026-12-22 20:50 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec22-key-takeaways`: PR #68 on `main` after PR #67)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
