@@ -556,7 +556,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
    - Send Aizawa the reply after the owner approves it: the answers about 【要点】 (on purpose as an AIO fallback, added only when the body had no list), the new setting and the model switch. Nothing has been sent.
    - Watch the first production jobs under gpt-6.3-astra for time (Vercel limit 300 s) and length. If they run too long, revert the model as in section 2.
    - Next candidates from Aizawa's 12/16 report are listed at the end of section 3g.
-00. 12/16 (section 3g): Aizawa checked PR #63 (released 12/15) and still finds the Japanese unnatural. The owner decided on 12/17:
+0. 12/16 (section 3g): Aizawa checked PR #63 (released 12/15) and still finds the Japanese unnatural. The owner decided on 12/17:
    - merge and release PR kotakase2022-jpg/aio#67 after the CodeRabbit review;
    - ask Aizawa before switching the production model to gpt-6.3-astra (`OPENAI_TEXT_MODEL`, then a redeploy; section 3g);
    - draft a reply to Aizawa, sent only after the owner approves it. Nothing has been sent about the 12/16 report.
