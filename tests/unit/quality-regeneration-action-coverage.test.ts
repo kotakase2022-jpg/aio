@@ -137,6 +137,20 @@ describe("quality regeneration action coverage", () => {
     expect(action).toContain("ever-evolving landscape");
   });
 
+  test("asks the model for an intro and fuller sections, not for keyword quotas or stock verbs", () => {
+    const answerFirst = qualityRegenerationAction("answer-first");
+    const sections = qualityRegenerationAction("section-specificity");
+    const verbose = qualityRegenerationAction("verbose-ai-phrasing");
+
+    expect(answerFirst).toContain("最初の見出しの前に、読者がまず知りたい答えや最初に判断することを2〜3文の導入として書き");
+    expect(answerFirst).toContain("背景説明や前置きから始めない");
+    expect(answerFirst).not.toContain("結論、定義");
+    expect(sections).toContain("本文が短いH2/H3に、その見出しで読者が知りたい説明や具体例を、自然な文で書き足す");
+    expect(sections).not.toContain("2つ以上");
+    expect(verbose).toContain("「〜できます」のように文に合った短い述語に直し");
+    expect(verbose).not.toMatch(/確認します|分けます|判断します/);
+  });
+
   test("keeps an explicit non-empty fallback action for future quality checks", () => {
     const fallback = qualityRegenerationAction("future-quality-check");
 

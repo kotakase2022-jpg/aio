@@ -188,6 +188,14 @@ const previousNumericSupportPattern =
 const longSentenceCharacterLimit = 130;
 const sentenceBoundaryPattern = /[。．.!！？?]+/;
 
+// December 16 (Aizawa): checks that count keywords made the model pack its openings and sections
+// with stock phrases. The two checks below look at whether the text is there, not at its words.
+// The intro before the first H2/H3 answers first when it has a few sentences and does not open
+// with background boilerplate. 結論, つまり or a 「〜とは」 definition is not required.
+const minimumAnswerFirstLeadCharacters = 80;
+// A heading section is thin when its text is shorter than this, whatever kind of detail it holds.
+const minimumSectionBodyLength = 70;
+
 const repetitiveConnectors = [
   "また",
   "さらに",
@@ -258,15 +266,6 @@ const editorialAnchorPatterns = [
   /(失敗|注意点|リスク|落とし穴|手戻り|例外)/,
   /(費用|期間|担当|体制|工数|人数|頻度|期限)/,
   /(参照|出典|参考|未確認|断定しない|照合)/,
-];
-
-const sectionEvidencePatterns = [
-  /[0-9０-９]/,
-  /(当社|弊社|自社|支援現場|現場|相談|ヒアリング|経験|観察|実務|お客様|クライアント)/,
-  /(判断基準|チェック|手順|比較|選定|優先順位|条件|例外|確認軸)/,
-  /(失敗|注意点|リスク|落とし穴|手戻り|未確認|断定しない| caveat|risk)/i,
-  /(費用|期間|担当|体制|工数|人数|頻度|期限|料金|給付基礎日額|補償開始日)/,
-  /(参照|出典|参考|source|sources|照合|根拠)/i,
 ];
 
 const usefulTableSignalPatterns = [
@@ -511,8 +510,9 @@ export function evaluateArticleQuality(
   const hasConcreteAnchors =
     /(事例|現場|相談|失敗|注意点|判断基準|チェック|手順|比較|費用|期間|担当|運用|導入)/.test(text);
   const hasDefinition = /(とは、|とは |定義|意味します|指します)/.test(text);
-  const openingText = text.slice(0, 420);
-  const hasAnswerFirst =
+  // An H1 in the body is the title, so the opening is read without it.
+  const openingText = normalizeText(stripHtml(removeH1Html(html))).slice(0, 420);
+  const hasAnswerFirstWording =
     /(結論|先に結論|要するに|つまり|最初に押さえるべき|とは、|とは )/.test(openingText);
   const genericOpeningHits = findGenericOpeningHits(openingText);
   const hasSpecificOpeningFrame = genericOpeningHits.length === 0;
@@ -520,6 +520,16 @@ export function evaluateArticleQuality(
   const hasLowGenericOpeningDensity = genericOpeningPhraseHits <= 1;
   const openingBeforeFirstHeading = extractTextBeforeFirstHeading(html);
   const openingBeforeFirstHeadingHasDefinition = hasDefinitionStyleText(openingBeforeFirstHeading);
+  // An H1 in the body is the title, not the intro. Without any H2/H3, the opening of the article is its intro.
+  const leadHtml = removeH1Html(html);
+  const answerFirstLead = /<h[23][^>]*>/i.test(leadHtml)
+    ? extractTextBeforeFirstHeading(leadHtml)
+    : normalizeText(stripHtml(leadHtml)).slice(0, 420);
+  // Boilerplate later in the intro is left to generic-opening-frame, so it costs one check, not two.
+  const hasAnswerFirstLead =
+    countVisibleCharacters(answerFirstLead) >= minimumAnswerFirstLeadCharacters &&
+    findGenericOpeningHits(extractSentences(answerFirstLead)[0] ?? "").length === 0;
+  const hasAnswerFirst = hasAnswerFirstWording || hasAnswerFirstLead;
   const endingText = text.slice(-520);
   const genericEndingHits = findGenericEndingHits(endingText);
   const hasSpecificEndingFrame = genericEndingHits.length === 0;
@@ -676,8 +686,10 @@ export function evaluateArticleQuality(
       label: "冒頭の結論明示",
       passed: hasAnswerFirst,
       detail: hasAnswerFirst
-        ? "冒頭で結論または定義が分かる構成です。"
-        : "冒頭420文字以内に結論、定義、最初に押さえるべき判断を明示すると強くなります。",
+        ? hasAnswerFirstWording
+          ? "冒頭で結論または定義が分かる構成です。"
+          : "冒頭に導入文があり、背景説明の決まり文句から始まっていません。"
+        : "最初の見出しの前に、読者の疑問に答える導入文が見当たりません（導入文がない、短すぎる、または「近年」「本記事では」などの前置きで始まっている）。見出しに入る前に、答えや最初に判断することを2〜3文で書くと伝わりやすくなります。「結論」「つまり」などの決まった語を入れる必要はありません。",
     },
     {
       id: "generic-phrases",
@@ -723,7 +735,7 @@ export function evaluateArticleQuality(
       detail:
         verboseAiPhraseHits <= 1
           ? "「することができます」型の冗長表現は目立ちません。"
-          : `${verboseAiPhraseHits}件の冗長なAI風表現候補があります。「できる」「確認します」「分けます」など短く具体的な述語に置き換えると自然になります。`,
+          : `${verboseAiPhraseHits}件の冗長なAI風表現候補があります。「〜することができます」を「〜できます」とするように、文に合った短い述語に直すと自然になります。`,
     },
     {
       id: "repeated-expression",
@@ -772,11 +784,11 @@ export function evaluateArticleQuality(
       label: "各セクションの濃さ",
       passed: hasSectionSpecificity,
       detail: hasSectionSpecificity
-        ? "H2/H3ごとの本文に、判断材料や現場文脈が一定量含まれています。"
+        ? "H2/H3ごとの本文に一定の分量があり、短すぎるセクションは目立ちません。"
         : `薄いセクションが多くあります（例: ${thinSections
             .slice(0, 3)
             .map((section) => section.heading)
-            .join("、")}）。各H2/H3に数字、現場例、判断基準、失敗/注意点、体制・費用・期間、参照元のいずれかを2つ以上入れると、人間の編集記事らしくなります。`,
+            .join("、")}）。本文が短い見出しには、その見出しで読者が知りたい説明や具体例を書き足してください。`,
     },
     ...(lengthRange
       ? [
@@ -1614,6 +1626,10 @@ function extractTextBeforeFirstHeading(html: string) {
   return normalizeText(stripHtml(openingHtml));
 }
 
+function removeH1Html(html: string) {
+  return html.replace(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi, " ");
+}
+
 function hasDefinitionStyleText(value: string) {
   return /(とは|を指します|を意味します|\bmeans\b|\brefers to\b)/i.test(value);
 }
@@ -1639,15 +1655,20 @@ function isUsefulDecisionTable(tableText: string) {
 }
 
 function extractHeadingSections(html: string) {
-  const matches = Array.from(html.matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/gi));
+  const matches = Array.from(html.matchAll(/<h([23])[^>]*>([\s\S]*?)<\/h[23]>/gi));
 
   return matches
     .map((match, index) => {
-      const next = matches[index + 1];
-      const heading = normalizeText(stripHtml(match[1] ?? ""));
+      const level = Number(match[1]);
+      // A section runs to the next heading of the same or a higher level. An H2 that goes straight
+      // into its H3s therefore holds their text and is not thin for having no text of its own.
+      // The titles of those H3s are not text of the H2, so a long title cannot hide a thin section.
+      const next = matches.slice(index + 1).find((candidate) => Number(candidate[1]) <= level);
+      const heading = normalizeText(stripHtml(match[2] ?? ""));
       const bodyStart = (match.index ?? 0) + match[0].length;
       const bodyEnd = next?.index ?? html.length;
-      const bodyText = normalizeText(stripHtml(html.slice(bodyStart, bodyEnd)));
+      const bodyHtml = html.slice(bodyStart, bodyEnd).replace(/<h[23][^>]*>[\s\S]*?<\/h[23]>/gi, " ");
+      const bodyText = normalizeText(stripHtml(bodyHtml));
 
       return {
         heading,
@@ -1677,12 +1698,7 @@ function isAuxiliaryHeading(heading: string) {
 }
 
 function isThinHeadingSection(section: { heading: string; bodyText: string }) {
-  const evidenceCount = sectionEvidencePatterns.filter((pattern) =>
-    pattern.test(section.bodyText),
-  ).length;
-  const bodyLength = Array.from(section.bodyText).length;
-
-  return bodyLength < 70 || evidenceCount < 2;
+  return Array.from(section.bodyText).length < minimumSectionBodyLength;
 }
 
 function isMechanicalHeading(heading: string) {
