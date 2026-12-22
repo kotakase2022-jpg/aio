@@ -510,7 +510,8 @@ export function evaluateArticleQuality(
   const hasConcreteAnchors =
     /(事例|現場|相談|失敗|注意点|判断基準|チェック|手順|比較|費用|期間|担当|運用|導入)/.test(text);
   const hasDefinition = /(とは、|とは |定義|意味します|指します)/.test(text);
-  const openingText = text.slice(0, 420);
+  // An H1 in the body is the title, so the opening is read without it.
+  const openingText = normalizeText(stripHtml(removeH1Html(html))).slice(0, 420);
   const hasAnswerFirstWording =
     /(結論|先に結論|要するに|つまり|最初に押さえるべき|とは、|とは )/.test(openingText);
   const genericOpeningHits = findGenericOpeningHits(openingText);
