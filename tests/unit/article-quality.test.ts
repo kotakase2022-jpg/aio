@@ -1641,6 +1641,18 @@ describe("evaluateArticleQuality", () => {
     );
   });
 
+  test("does not pass answer-first on the wording of an H1 in the body", () => {
+    const shortIntro =
+      "<p>資金繰りが苦しくなったときに頼れる相談先を、急ぎの度合いと費用の目安で選べるように並べました。</p>";
+    const result = evaluateArticleQuality(
+      `<h1>結論から選ぶ、資金繰りが悪化したときの相談先</h1>${shortIntro}${naturalSections}`,
+    );
+
+    expect(result.checks).toContainEqual(
+      expect.objectContaining({ id: "answer-first", passed: false }),
+    );
+  });
+
   test("does not count a long enough section as thin for naming few kinds of detail", () => {
     // No section names a number, a field example, a criterion, a risk, a cost or a source.
     const result = evaluateArticleQuality(`${naturalLead}${naturalSections}`);

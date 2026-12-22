@@ -445,7 +445,13 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - The Codex review of `0351475` (16:39 JST) had no findings.
   - CodeRabbit review of `e27b9e1` (12/16 22:00 JST): 1 Minor finding. This record had said that `.coderabbit.yaml` excludes `package-lock.json`, which was wrong. Fixed in the next commit (the item above). The Codex review of `e27b9e1` had no findings.
   - CodeRabbit resolved its thread itself after `8ded861`, the fix. It did not review `8ded861` (rate limit). Merged as `c3591c0` on 12/17 at 00:14 JST, after CI PASS on `8ded861`.
-- PR kotakase2022-jpg/aio#67 (12/16 branch `claude/dec16-natural-score`): CodeRabbit had not reviewed it when the PR was opened (12/16 22:19 JST, rate limit). Its review is recorded after the merge.
+- PR kotakase2022-jpg/aio#67 (12/16 branch `claude/dec16-natural-score`): CodeRabbit had not reviewed it when the PR was opened (12/16 22:19 JST, rate limit).
+  - Review of `44f9e5f` (12/17 00:26 JST), 3 Minor findings, all fixed in `e23fcac` (12/22):
+    1. `answer-first` read an H1 in the body as the intro. The intro is now read without the H1, with a test.
+    2. `section-specificity` counted the titles of H3s as text of the H2 above them, so a long H3 title could hide a thin section. Only their text is counted now, with a test.
+    3. Reverting the model by promoting the previous deployment alone leaves `OPENAI_TEXT_MODEL` switched. The rollback in section 3g now sets the env var back too.
+  - Review of `e23fcac` (12/22 18:45 JST), 1 Minor finding, fixed in `3e11c22`: the answer-first wording, the generic-opening checks and the first-party opening check read the first 420 characters with an H1 in the body. They now read them without the H1 (CodeRabbit noted it predates the PR), with a test.
+  - CodeRabbit did not review `3e11c22` (rate limit: free OSS reviews used up). The two open threads were resolved after their fixes. Squash-merged as `1f8bfa0` on 12/22 at 18:51 JST, after CI PASS on `3e11c22`, as part of the release the owner asked for on 12/22.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
