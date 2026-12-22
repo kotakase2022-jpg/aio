@@ -22,7 +22,8 @@
 - 2026-12-15: dependency audit, a task separate from the customer work. PR kotakase2022-jpg/aio#66 (branch `claude/dec15-dependency-audit`) updates the dev-only packages within their ranges and leaves the production cheerio chain as it is (section 6). Merged as `c3591c0` on 12/17 at 00:14 JST, on the owner's decision. It needed no release of its own, because only dev-only packages change; the next release is built with it.
 - 2026-12-16: Aizawa reported that the generated Japanese still reads unnaturally (section 3g). A local trial of gpt-6.3-astra with the current prompt wrote no 「〜とは〜を指します」 opening but scored 68 on every run, held down by the keyword checks. PR kotakase2022-jpg/aio#67 (branch `claude/dec16-natural-score`) changes those two checks and the prompt's verb examples.
 - 2026-12-17 00:13 JST, the owner's decisions: merge PR #66; merge and release PR #67 after the CodeRabbit review; ask Aizawa before switching the production model to gpt-6.3-astra; draft a reply to Aizawa without sending it.
-- 2026-12-22: Aizawa approved PR #67 and the switch to gpt-6.3-astra, relayed by the owner, who asked for the implementation and release. Aizawa also asked about the 【要点】 list at the end (section 3h): it was an AIO fallback added only when the body had no list. The branch `claude/dec22-key-takeaways` makes it a form setting (default なし) that places the list right after the intro.
+- 2026-12-22: Aizawa approved PR #67 and the switch to gpt-6.3-astra, relayed by the owner, who asked for the implementation and release. Aizawa also asked about the 【要点】 list at the end (section 3h): it was an AIO fallback added only when the body had no list. PR kotakase2022-jpg/aio#68 (branch `claude/dec22-key-takeaways`) makes it a form setting (default なし) that places the list right after the intro.
+- 2026-12-22, released on the owner's request (section 2): PR #67 with the model switch to gpt-6.3-astra at 18:55 JST, then PR #68 at 21:08 JST. Production is `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ`. A reply to Aizawa is drafted for the owner; nothing has been sent.
 - Last updated: 2026-12-22 20:50 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec22-key-takeaways`: PR #68 on `main` after PR #67)
 
 ## 1. Current Goal
@@ -98,6 +99,13 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Sign-in-free checks at 18:56 JST: `/` redirects (307) to /demo-login; the login page is 200 with its form; unauthenticated GET generation-logs, generate-article and post-types, and POST generate-article, drafts/save and wordpress/post all get 401.
   - Not checked: a generation on production with gpt-6.3-astra (paid, and it would add a job to Aizawa's logs). The first jobs after the switch are to be watched for time (Vercel limit 300 s) and length.
   - Rollback = promote `dpl_CoBKoovqfFPb3uKmk4B4hqNbN9Dv` (PR #63, built with the old model), check that the alias points to it, and set `OPENAI_TEXT_MODEL` back to `gpt-5.5` so that the next release does not switch the model again.
+- PR kotakase2022-jpg/aio#68 (12/22 要点 setting, section 3h) squash-merged as `ea3d4a0` at 21:06 JST on 2026-12-22, and released at 21:08 JST. Its tree is identical to the PR head `6553a7a`; CI PASS on `6553a7a`, and the local `npm run quality` passed on it (section 9).
+  - Method: the same as PR #67, from a clean detached worktree at `ea3d4a0`. `OPENAI_TEXT_MODEL` was not changed (still `gpt-6.3-astra`). Production is now `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ`.
+  - 214 files, the same as the local tree after `.vercelignore` except `.gitignore`. Build READY: Compiled successfully, 20 static pages, 17 API routes, no error lines. Before the promote, the production target was still `dpl_2BgY4tF2o6UQ4CYx9CKNSSj8RV8h`.
+  - Promote: 201 at 21:08:21 JST. Afterwards the production target is the new deployment, and `aio-article-generator.vercel.app` is among its aliases.
+  - Sign-in-free checks at 21:08 JST: the same results as at 18:56 (307 to /demo-login, the login form 200, 401 on the six API calls).
+  - Not checked: a generation on production with 「導入文の直後の要点」 あり (paid, and it would add a job to Aizawa's logs).
+  - Rollback of the 要点 change only = promote `dpl_2BgY4tF2o6UQ4CYx9CKNSSj8RV8h` (PR #67, gpt-6.3-astra). Of both changes = the PR #67 rollback above.
 
 ## 3. What Was Done
 - ③ cursor pagination for generation logs: `GET /api/generation-logs?cursor=&limit=` returns `{ logs, nextCursor, complete }`; first-page URL unchanged. Stable order = creation time desc + id (saving/posting no longer moves a log between pages). Supabase direct: SQL keyset; gateway (production): pages inside the existing `list_jobs` window (100 jobs / 400 newest-updated rows) and reports `complete:false` when that window is full; local: in-memory keyset. UI: 「さらに古いログを表示（20件ずつ）」, count badge, end/incomplete notices, load-more error keeps the list, automatic refresh keeps the loaded range (≤100).
@@ -469,11 +477,16 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Review of `2275252` (20:58 JST): it resolved findings 1 and 2. 2 new Minor findings, fixed on the branch with tests that fail on the old code:
     1. The structure-fit checks still read the 要点 list, so a textbook article with no list of its own passed on it. They now read the article without it.
     2. The fix of finding 3 above stopped matching an author section with a child section before its heading, so an old portrait stayed next to the new one. The section is now found by nesting (section 3h), which also keeps the body when one section wraps the whole article.
+  - CodeRabbit did not review `6553a7a`, the fix of those two (rate limit). The three open threads were resolved after their fixes. Squash-merged as `ea3d4a0` on 12/22 at 21:06 JST, after CI PASS and a local `npm run quality` on `6553a7a`, as part of the release the owner asked for on 12/22.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
 
 ## 9. Verification Results
+- 12/22 (PR #67 and PR #68), this session:
+  - PR #67 head `3e11c22`: lint, typecheck, unit 729 PASS; CI PASS.
+  - PR #68 at `7afdd92`, before main was merged in: `npm run quality` (`E2E_PORT=4394`) PASS (integrity 67 files, unit 733, contract 15, coverage, E2E 91, build).
+  - PR #68 head `6553a7a`: `npm run quality` (`E2E_PORT=4395`) PASS (integrity 67 files, unit 743, contract 15, coverage S/B/F/L 89.3/80.88/93.47/89.95%, E2E 91, build); CI PASS. Each test added for a CodeRabbit finding fails on the code before its fix.
 - 2026-11-16, this session only: baseline before changes 55 files / 598 tests, E2E 59/59. Final tree: typecheck/lint/integrity (64 files) PASS; 58 files / 622 tests PASS; contract 15 PASS; coverage S/B/F/L 87.95/79.76/92.98/88.61% on the last run (about ±0.1 pt run-to-run on identical code); Chromium PC E2E 77/77 PASS (59 existing + 18 new; the first full run of the final tree had one failure of the known favicon-abort flake, the re-run was 77/77); build PASS (19 routes).
 - Intermittent pre-existing E2E failures seen in two earlier full runs (tests unchanged): `legacy fixed authentication cookie cannot bypass the login screen` (favicon `net::ERR_ABORTED` during redirect; reproduced 2/20 on untouched main `1077edc`) and `user can stop an in-progress generation job from the primary CTA` (asserts the cancel counter right after click; 20/20 in isolation on both main and branch). CI uses `retries: 1`. Worth a separate test-robustness fix.
 - Follow-up after CodeRabbit (`32409be`): full gate PASS again (625 tests, contract 15, coverage 88.01/79.87/92.99/88.66%, E2E 81/81, build PASS). The final commit adds 1 more E2E (reload re-check without form input). Its gate result is recorded in the PR.
@@ -539,6 +552,10 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
 ## 10. Next Recommended Action
+0. 12/22 (section 3h): PR #67, the switch to gpt-6.3-astra and PR #68 (要点 setting) are released (section 2).
+   - Send Aizawa the reply after the owner approves it: the answers about 【要点】 (on purpose as an AIO fallback, added only when the body had no list), the new setting and the model switch. Nothing has been sent.
+   - Watch the first production jobs under gpt-6.3-astra for time (Vercel limit 300 s) and length. If they run too long, revert the model as in section 2.
+   - Next candidates from Aizawa's 12/16 report are listed at the end of section 3g.
 0. 12/16 (section 3g): Aizawa checked PR #63 (released 12/15) and still finds the Japanese unnatural. The owner decided on 12/17:
    - merge and release PR kotakase2022-jpg/aio#67 after the CodeRabbit review;
    - ask Aizawa before switching the production model to gpt-6.3-astra (`OPENAI_TEXT_MODEL`, then a redeploy; section 3g);
