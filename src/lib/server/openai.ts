@@ -19,6 +19,19 @@ const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v
 const DEFAULT_OPENAI_TIMEOUT_MS = 105_000;
 const DEFAULT_OPENAI_MAX_RETRIES = 2;
 const DEFAULT_OPENAI_RETRY_BASE_DELAY_MS = 750;
+// An article or a high-quality image takes one to two minutes, so a request that starts with less
+// time than this would be paid for and then given up.
+const MIN_TIME_FOR_OPENAI_REQUEST_MS = 60_000;
+
+/** When the answer must have arrived, and what the editor is told if it has not. */
+export type OpenAIDeadline = { at: number; message: string };
+
+type OpenAIRequestLimits = {
+  /** Limit of each attempt. */
+  timeoutMs?: number;
+  /** Limit of all attempts together. It replaces timeoutMs. */
+  deadline?: OpenAIDeadline;
+};
 
 export function getTextModel() {
   return cleanEnvValue(process.env.OPENAI_TEXT_MODEL) || "gpt-5.5";
@@ -54,23 +67,36 @@ function cleanEnvValue(value: string | undefined) {
 
 async function callResponsesApi(
   body: Record<string, unknown>,
-  options: { timeoutMs?: number } = {},
+  limits: OpenAIRequestLimits = {},
 ) {
-  return callOpenAIJson<OpenAIResponse>("/responses", body, options);
+  return callOpenAIJson<OpenAIResponse>("/responses", body, limits);
 }
 
 async function callOpenAIJson<T extends { error?: { message?: string; code?: string } }>(
   path: string,
   body: Record<string, unknown>,
-  options: { timeoutMs?: number } = {},
+  { timeoutMs = DEFAULT_OPENAI_TIMEOUT_MS, deadline }: OpenAIRequestLimits = {},
 ) {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS;
   const maxRetries = getRetryCount();
   const apiKey = getOpenAIKey();
+  const hasTimeForRequest = (delayMs = 0) =>
+    !deadline || deadline.at - Date.now() - delayMs >= MIN_TIME_FOR_OPENAI_REQUEST_MS;
+
+  if (deadline && !hasTimeForRequest()) {
+    throw new ApiError(deadline.message, 504);
+  }
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    // With a deadline a slow request may use all the time left: no second one would fit after it.
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        controller.abort();
+      },
+      deadline ? deadline.at - Date.now() : timeoutMs,
+    );
 
     let response: Response;
     let json: T;
@@ -90,8 +116,13 @@ async function callOpenAIJson<T extends { error?: { message?: string; code?: str
         throw error;
       })) as T;
     } catch (error) {
-      if (attempt < maxRetries) {
-        await wait(getRetryDelayMs(attempt));
+      if (deadline && timedOut) {
+        throw new ApiError(deadline.message, 504);
+      }
+
+      const delayMs = getRetryDelayMs(attempt);
+      if (attempt < maxRetries && hasTimeForRequest(delayMs)) {
+        await wait(delayMs);
         continue;
       }
 
@@ -102,8 +133,13 @@ async function callOpenAIJson<T extends { error?: { message?: string; code?: str
     }
 
     if (!response.ok) {
-      if (isRetryableOpenAIStatus(response.status, json.error) && attempt < maxRetries) {
-        await wait(getRetryDelayMs(attempt, response.headers.get("retry-after")));
+      const delayMs = getRetryDelayMs(attempt, response.headers.get("retry-after"));
+      if (
+        isRetryableOpenAIStatus(response.status, json.error) &&
+        attempt < maxRetries &&
+        hasTimeForRequest(delayMs)
+      ) {
+        await wait(delayMs);
         continue;
       }
 
@@ -129,6 +165,7 @@ export async function createStructuredResponse<T>({
   schema,
   tools,
   timeoutMs,
+  deadline,
   maxOutputTokens,
 }: {
   model?: string;
@@ -137,9 +174,8 @@ export async function createStructuredResponse<T>({
   schemaName: string;
   schema: Record<string, unknown>;
   tools?: Array<Record<string, unknown>>;
-  timeoutMs?: number;
   maxOutputTokens?: number;
-}): Promise<T> {
+} & OpenAIRequestLimits): Promise<T> {
   const json = await callResponsesApi({
     store: false,
     model,
@@ -155,7 +191,7 @@ export async function createStructuredResponse<T>({
         schema,
       },
     },
-  }, { timeoutMs });
+  }, { timeoutMs, deadline });
 
   const text = extractOutputText(json);
   if (!text) {
@@ -176,7 +212,10 @@ export async function createStructuredResponse<T>({
   }
 }
 
-export async function generateImageBase64(prompt: string) {
+export async function generateImageBase64(
+  prompt: string,
+  { deadline }: Pick<OpenAIRequestLimits, "deadline"> = {},
+) {
   const json = await callOpenAIJson<OpenAIImageResponse>("/images/generations", {
     model: getImageModel(),
     prompt,
@@ -185,7 +224,7 @@ export async function generateImageBase64(prompt: string) {
     quality: cleanEnvValue(process.env.OPENAI_IMAGE_QUALITY) || "high",
     output_format: "png",
     background: "opaque",
-  }, { timeoutMs: 150_000 });
+  }, { timeoutMs: 150_000, deadline });
 
   const image = json.data?.find((item) => item.b64_json);
   if (!image?.b64_json) {

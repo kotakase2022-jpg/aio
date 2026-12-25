@@ -21,7 +21,7 @@ const BODY_CELL_STYLES = [
 const SCROLLING_COLUMN_COUNT = 3;
 const MIN_COLUMN_WIDTH_PX = 140;
 
-type TagEdit = { start: number; end: number; text: string };
+export type TagEdit = { start: number; end: number; text: string };
 
 export function applyPortableTableStyles(html: string) {
   if (!/<table\b/i.test(html)) {
@@ -87,14 +87,19 @@ export function applyPortableTableStyles(html: string) {
     edits.push({ start: tableLocation.endOffset, end: tableLocation.endOffset, text: "</div>" });
   }
 
+  return applyTagEdits(html, edits);
+}
+
+/** Bytes outside the edited tags stay as they were. */
+export function applyTagEdits(html: string, edits: TagEdit[]) {
   // Apply from the end; at the same offset the replacement goes first so an insertion lands
-  // before it. Bytes outside the edited tags stay as they were.
+  // before it.
   return edits
     .sort((left, right) => right.start - left.start || right.end - left.end)
     .reduce((currentHtml, edit) => `${currentHtml.slice(0, edit.start)}${edit.text}${currentHtml.slice(edit.end)}`, html);
 }
 
-function pushStartTagEdit(
+export function pushStartTagEdit(
   edits: TagEdit[],
   html: string,
   location: { startOffset: number; endOffset: number } | undefined,

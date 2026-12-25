@@ -31,6 +31,12 @@ const jobFile = path.join(dataDir, "generation-jobs.json");
 
 // The POST worker has a 300-second budget; allow another minute before recovery.
 const GENERATION_JOB_EXPIRY_MS = 6 * 60 * 1000;
+// The article is saved after the text and the images. Both end by this point of the 300 seconds:
+// an image that is not ready is given up instead of costing the finished article.
+const GENERATION_WORK_LIMIT_MS = 270 * 1000;
+
+export const GENERATION_TIME_LIMIT_MESSAGE =
+  "記事生成が制限時間を超えたため停止しました（上限は約5分）。入力内容の誤りではありません。もう一度「AIによる記事作成」を実行してください。続く場合は、URLの数か文字数を減らしてください。";
 
 export const DRAFT_SAVED_STEP_DETAIL = "ドラフトを保存しました";
 const UNCONFIRMED_SAVE_STEP_DETAIL =
@@ -113,7 +119,7 @@ export async function recoverStaleGenerationJob(job: GenerationJob, now = Date.n
 
   return updateGenerationJob(job.id, (current) => {
     if (!isGenerationJobExpired(current, now)) return current;
-    const error = "記事生成が制限時間を超えたため停止しました。入力内容を確認し、もう一度「AIによる記事作成」を実行してください。";
+    const error = GENERATION_TIME_LIMIT_MESSAGE;
     return {
       ...current,
       status: "failed",
@@ -280,11 +286,14 @@ export function assertGenerationJobWithinDeadline(job: GenerationJob, now = Date
     ? now - createdAt >= GENERATION_JOB_EXPIRY_MS
     : isGenerationJobExpired(job, now);
   if (pastDeadline) {
-    throw new ApiError(
-      "記事生成が制限時間を超えたため停止しました。入力内容を確認し、もう一度「AIによる記事作成」を実行してください。",
-      409,
-    );
+    throw new ApiError(GENERATION_TIME_LIMIT_MESSAGE, 409);
   }
+}
+
+/** When the text and the images of this job must be done, measured from its creation as above. */
+export function generationWorkDeadlineAt(job: GenerationJob) {
+  const createdAt = Date.parse(job.createdAt);
+  return (Number.isFinite(createdAt) ? createdAt : Date.now()) + GENERATION_WORK_LIMIT_MS;
 }
 
 export async function listGenerationJobs(limit = 30) {

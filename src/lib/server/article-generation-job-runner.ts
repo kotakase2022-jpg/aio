@@ -11,6 +11,8 @@ import {
   assertGenerationJobActive,
   assertGenerationJobWithinDeadline,
   DRAFT_SAVED_STEP_DETAIL,
+  GENERATION_TIME_LIMIT_MESSAGE,
+  generationWorkDeadlineAt,
   getGenerationJob,
   updateGenerationJob,
   updateGenerationStep,
@@ -85,13 +87,17 @@ export async function runArticleGenerationJob(jobId: string) {
     await updateGenerationStep(jobId, "generate_meta", "running");
     await updateGenerationStep(jobId, "image_prompts", "running");
     const freshJob = await requireJob(jobId);
-    const article = await generateAioArticle({
-      form: freshJob.inputPayload as unknown as Record<string, unknown>,
-      fetchedReferences: freshJob.fetchedReferences as unknown as Array<Record<string, unknown>>,
-      fetchedCompetitors: freshJob.fetchedCompetitors as unknown as Array<Record<string, unknown>>,
-      competitorResearch:
-        freshJob.competitorResearch as unknown as Record<string, unknown> | null | undefined,
-    });
+    const deadlineAt = generationWorkDeadlineAt(freshJob);
+    const article = await generateAioArticle(
+      {
+        form: freshJob.inputPayload as unknown as Record<string, unknown>,
+        fetchedReferences: freshJob.fetchedReferences as unknown as Array<Record<string, unknown>>,
+        fetchedCompetitors: freshJob.fetchedCompetitors as unknown as Array<Record<string, unknown>>,
+        competitorResearch:
+          freshJob.competitorResearch as unknown as Record<string, unknown> | null | undefined,
+      },
+      { deadline: { at: deadlineAt, message: GENERATION_TIME_LIMIT_MESSAGE } },
+    );
     await updateGenerationStep(jobId, "generate_outline", "done");
     await updateGenerationStep(jobId, "generate_body", "done");
     await updateGenerationStep(jobId, "generate_meta", "done");
@@ -101,6 +107,7 @@ export async function runArticleGenerationJob(jobId: string) {
     await updateGenerationStep(jobId, "images", "running");
     const imageFailures: ArticleImageFailure[] = [];
     const images = await createArticleImagesForDraft(article, freshJob.inputPayload, {
+      deadlineAt,
       onImageFailure: (failure) => {
         imageFailures.push(failure);
       },

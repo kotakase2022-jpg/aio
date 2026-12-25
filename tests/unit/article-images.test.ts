@@ -12,6 +12,11 @@ vi.mock("@/lib/server/storage", () => ({
   })),
 }));
 
+const deadlineAt = Date.now() + 120_000;
+const withDeadline = {
+  deadline: { at: deadlineAt, message: "制限時間内に画像の作成が終わりませんでした。" },
+};
+
 describe("article image helpers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -40,7 +45,7 @@ describe("article image helpers", () => {
         uploadedImageName: "uploaded.png",
       },
       imageCount: 2,
-    });
+    }, { deadlineAt });
 
     expect(images).toHaveLength(1);
     expect(images[0]).toMatchObject({
@@ -59,21 +64,27 @@ describe("article image helpers", () => {
     const images = await createArticleImagesForDraft(sampleArticleResult, {
       ...sampleFormPayload,
       imageCount: 1,
-    });
+    }, { deadlineAt });
 
     expect(images).toHaveLength(1);
     expect(images[0].url).toBe("https://assets.example.com/featured.png");
     expect(storeAsset).toHaveBeenCalledWith(expect.objectContaining({ filename: "featured.png" }));
     expect(generateImageBase64).toHaveBeenCalledWith(
       expect.stringContaining("Article summary anchor"),
+      withDeadline,
     );
     expect(generateImageBase64).toHaveBeenCalledWith(
       expect.stringContaining(sampleArticleResult.article_summary),
+      withDeadline,
     );
     expect(generateImageBase64).toHaveBeenCalledWith(
       expect.stringContaining("Key takeaways to visualize"),
+      withDeadline,
     );
-    expect(generateImageBase64).toHaveBeenCalledWith(expect.stringContaining("Relevant headings"));
+    expect(generateImageBase64).toHaveBeenCalledWith(
+      expect.stringContaining("Relevant headings"),
+      withDeadline,
+    );
   });
 
   test("fills missing generated image prompts for the requested slots", async () => {
@@ -89,6 +100,7 @@ describe("article image helpers", () => {
         ...sampleFormPayload,
         imageCount: 3,
       },
+      { deadlineAt },
     );
 
     expect(images.map((image) => image.slot)).toEqual(["featured", "inline-1", "inline-2"]);
@@ -101,14 +113,17 @@ describe("article image helpers", () => {
     expect(generateImageBase64).toHaveBeenNthCalledWith(
       1,
       expect.stringContaining(`hero editorial visual for ${sampleArticleResult.selected_title}`),
+      withDeadline,
     );
     expect(generateImageBase64).toHaveBeenNthCalledWith(
       2,
       expect.stringContaining("Focus topic: Workflow checklist"),
+      withDeadline,
     );
     expect(generateImageBase64).toHaveBeenNthCalledWith(
       3,
       expect.stringContaining("Concrete takeaway: Keep sources visible"),
+      withDeadline,
     );
   });
 
@@ -139,6 +154,7 @@ describe("article image helpers", () => {
         imageCount: 2,
       },
       {
+        deadlineAt,
         onImageFailure: (failure) => {
           failures.push(
             `${failure.slot}:${

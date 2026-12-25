@@ -12,6 +12,7 @@ import {
   type AbsorbedSourceItem,
   type RenderableSource,
 } from "@/lib/article-sources";
+import { applyPortableBlockStyles } from "@/lib/article-block-style";
 import { applyPortableTableStyles } from "@/lib/article-table-style";
 import { articleContainsCanonicalSourceLink, decodeHtmlAmpersands } from "@/lib/source-url";
 
@@ -27,9 +28,11 @@ export function buildDraftArticleHtml(
   options: BuildDraftArticleHtmlOptions = {},
 ) {
   const article = buildArticleBeforeSources(draft, options);
-  // Inline table styles are added after sanitizing, which drops every style attribute.
-  return applyPortableTableStyles(
-    sanitizeArticleHtml(appendManagedSourceBlock(article.html, article.sources)),
+  // Inline styles are added after sanitizing, which drops every style attribute.
+  return applyPortableBlockStyles(
+    applyPortableTableStyles(
+      sanitizeArticleHtml(appendManagedSourceBlock(article.html, article.sources)),
+    ),
   );
 }
 
@@ -358,8 +361,8 @@ function removeExistingAuthorProfileBlock(
 /**
  * The innermost section still open at the heading, as indexes into html. Sections closed before the
  * heading (such as the 要点 list after the intro) are not it, and child sections inside it are part of it.
- * A section with another heading before the heading, or one of its level or higher after it, is a
- * wrapper of the article, not the heading's own section: then there is none.
+ * A section with another heading or the 要点 list before the heading, or a heading of its level or
+ * higher after it, is a wrapper of the article, not the heading's own section: then there is none.
  */
 function findSectionOfHeading(html: string, heading: RegExp) {
   const match = heading.exec(html);
@@ -398,7 +401,7 @@ function findSectionOfHeading(html: string, heading: RegExp) {
     } else {
       const before = html.slice(start + opening[0].length, match.index);
       const after = html.slice(headingEnd, tag.index);
-      if (/<h[1-6]\b/i.test(before) || new RegExp(`<h[1-${level}]\\b`, "i").test(after)) {
+      if (/<h[1-6]\b|\baio-key-takeaways\b/i.test(before) || new RegExp(`<h[1-${level}]\\b`, "i").test(after)) {
         return null;
       }
       return { start, end: tag.index + tag[0].length };

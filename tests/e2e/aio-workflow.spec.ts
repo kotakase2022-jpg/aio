@@ -3295,6 +3295,51 @@ test("12/14 paste format: the edit tab copies the whole article and edits 参考
   expect(errors()).toEqual([]);
 });
 
+test("12/25 paste format: the 要点 list is a box without a heading, and FAQ and sources keep their distance", async ({ page }) => {
+  const errors = collectUnexpectedBrowserErrors(page);
+  const completed = createCompletedGenerationJob();
+  completed.draft!.images = [];
+  completed.draft!.author = {};
+  // The form in which earlier articles are stored.
+  completed.draft!.editedBodyHtml =
+    "<p>支払いが重なる月は、入金日とのずれを先に確かめます。</p>" +
+    '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>支払日を日付の順に並べる</li><li>急ぐ度合いで相談先を選ぶ</li></ul></section>' +
+    "<h2>最初に確かめる支払日</h2><p>来月までの支払いを書き出します。</p>";
+  await mockCommonApiRoutes(page, completed);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => localStorage.setItem("dec25-copy", text) },
+    });
+  });
+  await login(page);
+  await page.getByTestId("reference-text-0").fill("支払日と入金日を確認します。");
+  await page.getByTestId("article-primary-button").click();
+
+  const article = page.getByRole("article");
+  const box = article.locator("section.aio-key-takeaways");
+  await expect(box).toHaveCSS("background-color", "rgb(234, 234, 234)");
+  await expect(box.getByText("この記事の要点", { exact: true })).toHaveCSS("border-bottom-width", "1px");
+  await expect(box.getByRole("listitem")).toHaveText(["支払日を日付の順に並べる", "急ぐ度合いで相談先を選ぶ"]);
+  await expect(article.getByRole("heading", { level: 2 })).toHaveText([
+    "最初に確かめる支払日",
+    "よくある質問（FAQ）",
+    "参考資料・出典",
+  ]);
+  await expect(article.getByLabel("よくある質問（FAQ）")).toHaveCSS("margin-top", "40px");
+  await expect(article.getByLabel("参考資料・出典")).toHaveCSS("margin-top", "40px");
+
+  await page.getByTestId("draft-edit-tab").click();
+  await page.getByTestId("copy-full-article-html-button").click();
+  await expect(page.getByTestId("editor-copy-status")).toContainText("記事全体のHTMLをコピーしました。");
+  const copied = await page.evaluate(() => localStorage.getItem("dec25-copy") ?? "");
+  expect(copied).toContain('<section class="aio-key-takeaways" style="background-color:#eaeaea;');
+  expect(copied).not.toContain("<h2>要点</h2>");
+  expect(copied.match(/<h2>/g)).toHaveLength(3);
+  expect(copied.match(/margin-top:40px;/g)).toHaveLength(2);
+  expect(errors()).toEqual([]);
+});
+
 test("HTML export failure shows manual recovery guidance without breaking the draft preview", async ({
   page,
 }) => {

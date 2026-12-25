@@ -1701,12 +1701,15 @@ describe("evaluateArticleQuality", () => {
     expect(result.improvements.join(" ")).toContain("本文が短い見出しには、その見出しで読者が知りたい説明や具体例を書き足してください");
   });
 
-  test("reads the intro of a body without H2/H3 the same with or without the 要点 list", () => {
+  // The second form is the one that earlier articles have in their stored body.
+  const takeawayTitles = ["<p>この記事の要点</p>", "<h2>要点</h2>"];
+
+  test.each(takeawayTitles)("reads the intro of a body without H2/H3 the same with or without the 要点 list (%s)", (title) => {
     const firstParagraph = "<p>資金繰りの相談先は、急ぎの度合いで選ぶと迷いません。</p>";
     const rest =
       "<p>今週の支払いに間に合わないなら取引銀行に、来月以降の不足なら公的な窓口に、試算表と入出金の予定表を持って相談します。</p>";
     const keyTakeaways =
-      '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>急ぎなら取引銀行に相談する</li><li>試算表と予定表を持参する</li></ul></section>';
+      `<section class="aio-key-takeaways">${title}<ul><li>急ぎなら取引銀行に相談する</li><li>試算表と予定表を持参する</li></ul></section>`;
     const answerFirstOf = (html: string) =>
       evaluateArticleQuality(html).checks.find((check) => check.id === "answer-first")?.passed;
 
@@ -1714,9 +1717,9 @@ describe("evaluateArticleQuality", () => {
     expect(answerFirstOf(`${firstParagraph}${keyTakeaways}${rest}`)).toBe(true);
   });
 
-  test("does not take the 要点 list after the intro for a section or a heading of the article", () => {
+  test.each(takeawayTitles)("does not take the 要点 list after the intro for a section or a heading of the article (%s)", (title) => {
     const keyTakeaways =
-      '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>現金が足りなくなる週を先に見つける</li><li>猶予を頼む前に資料をそろえる</li></ul></section>';
+      `<section class="aio-key-takeaways">${title}<ul><li>現金が足りなくなる週を先に見つける</li><li>猶予を頼む前に資料をそろえる</li></ul></section>`;
     const thinSection = "<h2>相談の前に</h2><p>短い。</p>";
     const withTakeaways = evaluateArticleQuality(`${naturalLead}${keyTakeaways}${naturalSections}`);
     const thinWithTakeaways = evaluateArticleQuality(`${naturalLead}${keyTakeaways}${thinSection}${naturalSections}`);
@@ -2169,9 +2172,9 @@ describe("evaluateArticleQuality", () => {
     expect(angleOf(`<h1>資金調達とは？選び方</h1>${intro}${sections}`)).toBe(true);
   });
 
-  test("does not take the 要点 list for a list of a textbook article", () => {
+  test.each(takeawayTitles)("does not take the 要点 list for a list of a textbook article (%s)", (title) => {
     const keyTakeaways =
-      '<section class="aio-key-takeaways"><h2>要点</h2><ul><li>必要時期を先に決める</li><li>費用と返済条件で選ぶ</li></ul></section>';
+      `<section class="aio-key-takeaways">${title}<ul><li>必要時期を先に決める</li><li>費用と返済条件で選ぶ</li></ul></section>`;
     const sections = `
         <h2>資金調達とは、必要資金を外部または内部から確保することを指します</h2>
         <p>選択肢ごとの条件と例外を整理します。</p>

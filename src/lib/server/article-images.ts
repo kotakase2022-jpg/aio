@@ -3,12 +3,17 @@ import { truncatePromptLine } from "@/lib/prompt-text";
 import { ApiError } from "@/lib/server/http";
 import { generateImageBase64 } from "@/lib/server/openai";
 import { storeAsset } from "@/lib/server/storage";
+import { withTimeout } from "@/lib/server/with-timeout";
 import type {
   ArticleFormPayload,
   ArticleGenerationResult,
   ArticleImage,
   ImagePrompt,
 } from "@/types/aio";
+
+const IMAGE_TIME_LIMIT_MESSAGE = "制限時間内に画像の作成が終わりませんでした。";
+// An image that is ready just before the deadline still gets this long to be stored.
+const IMAGE_STORE_GRACE_MS = 10_000;
 
 export type ArticleImageFailure = {
   slot: "featured" | "inline-1" | "inline-2";
@@ -22,22 +27,31 @@ export async function createGeneratedArticleImage({
   slot,
   altText,
   signal,
+  deadlineAt,
 }: {
   prompt: string;
   slot: "featured" | "inline-1" | "inline-2";
   altText?: string;
   signal?: AbortSignal;
+  /** An image that is not ready by then is given up, so the caller can still save its article. */
+  deadlineAt: number;
 }) {
   throwIfImageRequestAborted(signal);
   const finalPrompt = buildProductionImagePrompt(prompt, slot);
-  const imageBase64 = await generateImageBase64(finalPrompt);
-  throwIfImageRequestAborted(signal);
-  const stored = await storeAsset({
-    buffer: Buffer.from(imageBase64, "base64"),
-    contentType: "image/png",
-    filename: `${slot}.png`,
-    folder: "generated",
+  const imageBase64 = await generateImageBase64(finalPrompt, {
+    deadline: { at: deadlineAt, message: IMAGE_TIME_LIMIT_MESSAGE },
   });
+  throwIfImageRequestAborted(signal);
+  const stored = await withTimeout(
+    storeAsset({
+      buffer: Buffer.from(imageBase64, "base64"),
+      contentType: "image/png",
+      filename: `${slot}.png`,
+      folder: "generated",
+    }),
+    deadlineAt + IMAGE_STORE_GRACE_MS - Date.now(),
+    IMAGE_TIME_LIMIT_MESSAGE,
+  );
 
   return {
     id: randomUUID(),
@@ -63,8 +77,9 @@ export async function createArticleImagesForDraft(
   article: ArticleGenerationResult,
   form: ArticleFormPayload,
   options: {
+    deadlineAt: number;
     onImageFailure?: (failure: ArticleImageFailure) => void;
-  } = {},
+  },
 ) {
   const imageCount = normalizeImageCount(form.imageCount);
   if (imageCount === 0) {
@@ -98,6 +113,7 @@ export async function createArticleImagesForDraft(
         prompt: prompt.prompt,
         slot: prompt.slot,
         altText: prompt.alt_text,
+        deadlineAt: options.deadlineAt,
       }),
     ),
   );

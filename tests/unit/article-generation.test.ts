@@ -326,7 +326,7 @@ describe("generateAioArticle", () => {
     });
 
     expect(result.body_html).toContain(
-      `${intro}<section class="aio-key-takeaways"><h2>要点</h2><ul><li>支払日と入金日のずれを先に確かめる</li><li>急ぐ度合いで相談先を選ぶ</li><li>&lt;b&gt;条件&lt;/b&gt;は個別に確かめる</li><li>四</li><li>五</li></ul></section><h2>最初に確かめる支払日</h2>`,
+      `${intro}<section class="aio-key-takeaways"><p>この記事の要点</p><ul><li>支払日と入金日のずれを先に確かめる</li><li>急ぐ度合いで相談先を選ぶ</li><li>&lt;b&gt;条件&lt;/b&gt;は個別に確かめる</li><li>四</li><li>五</li></ul></section><h2>最初に確かめる支払日</h2>`,
     );
     expect(result.body_html.match(/aio-key-takeaways/g)).toHaveLength(1);
     expect(result.body_html).not.toContain("<li>六</li>");
@@ -381,7 +381,7 @@ describe("generateAioArticle", () => {
     expect(result.body_html.match(/aio-key-takeaways/g) ?? []).toHaveLength(expectedCount);
     if (expectedCount > 0) {
       expect(result.body_html).toContain(
-        '<p>導入の段落です。</p><section class="aio-key-takeaways"><h2>要点</h2><ul><li>新しい要点</li></ul></section><h2>最初の見出し</h2>',
+        '<p>導入の段落です。</p><section class="aio-key-takeaways"><p>この記事の要点</p><ul><li>新しい要点</li></ul></section><h2>最初の見出し</h2>',
       );
     }
   });
@@ -402,7 +402,7 @@ describe("generateAioArticle", () => {
     });
 
     expect(result.body_html).toContain(
-      '<p>導入の段落です。</p><section class="aio-key-takeaways"><h2>要点</h2><ul><li>導入の要点</li></ul></section><p>二つ目の段落です。</p>',
+      '<p>導入の段落です。</p><section class="aio-key-takeaways"><p>この記事の要点</p><ul><li>導入の要点</li></ul></section><p>二つ目の段落です。</p>',
     );
   });
 
@@ -410,12 +410,12 @@ describe("generateAioArticle", () => {
     {
       name: "a body wrapped in one element keeps its intro before the list",
       body: "<div><p>導入の段落です。</p><h2>最初の見出し</h2><p>本文です。</p></div>",
-      expected: '<div><p>導入の段落です。</p><section class="aio-key-takeaways"><h2>要点</h2><ul><li>導入の要点</li></ul></section><h2>最初の見出し</h2>',
+      expected: '<div><p>導入の段落です。</p><section class="aio-key-takeaways"><p>この記事の要点</p><ul><li>導入の要点</li></ul></section><h2>最初の見出し</h2>',
     },
     {
       name: "a first section in its own element is not split",
       body: "<p>導入の段落です。</p>\n<section>\n<h2>最初の見出し</h2><p>本文です。</p></section>",
-      expected: '<p>導入の段落です。</p>\n<section class="aio-key-takeaways"><h2>要点</h2><ul><li>導入の要点</li></ul></section><section>\n<h2>最初の見出し</h2>',
+      expected: '<p>導入の段落です。</p>\n<section class="aio-key-takeaways"><p>この記事の要点</p><ul><li>導入の要点</li></ul></section><section>\n<h2>最初の見出し</h2>',
     },
   ])("places the 要点 list right after the intro when $name", async ({ body, expected }) => {
     const { createStructuredResponse } = await import("@/lib/server/openai");

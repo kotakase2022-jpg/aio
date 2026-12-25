@@ -27,10 +27,13 @@ export async function regenerateDraftImages({
   draft,
   requests,
   signal,
+  deadlineAt,
 }: {
   draft: ArticleDraft;
   requests: DraftImageRegenerationRequest[];
   signal?: AbortSignal;
+  /** Images that are not ready by then are reported as failures; the finished ones are saved. */
+  deadlineAt: number;
 }) {
   const persistedDraft = await getDraft(draft.id);
   if (!persistedDraft) {
@@ -52,6 +55,7 @@ export async function regenerateDraftImages({
         slot: request.slot,
         altText: request.altText,
         signal,
+        deadlineAt,
       }),
     })),
   );

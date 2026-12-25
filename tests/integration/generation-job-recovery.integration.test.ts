@@ -72,6 +72,7 @@ describe("generation job status recovery", () => {
     expect(recovered.status).toBe("failed");
     expect(recovered.completedAt).toBe(now);
     expect(recovered.error).toContain("制限時間");
+    expect(recovered.error).toContain("入力内容の誤りではありません");
     expect(recovered.error).toContain("もう一度「AIによる記事作成」");
     expect(recovered.steps[0]).toEqual(job.steps[0]);
     expect(recovered.steps[1]).toMatchObject({ status: "error", detail: recovered.error });
