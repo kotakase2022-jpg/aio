@@ -3,7 +3,7 @@
 ## 0. Current Loop Phase
 - Current owner: Claude Code
 - Next owner: User / Codex. Remaining:
-  - 2026-12-25 report (section 3i): ① the 要点 box, ② the space above FAQ and sources, and the fix for ③ the time limit error during image generation are implemented on the branch `claude/dec25-takeaways-spacing-timeout`. The PR of that branch was opened on 12/25; it is not merged or released yet. The reply to Aizawa is drafted for the owner; nothing has been sent.
+  - 2026-12-25 report (section 3i): ① the 要点 box, ② the space above FAQ and sources, and ③ the time limit (the article is saved even when images do not finish) are released (PR kotakase2022-jpg/aio#72, 12/25 13:18 JST, section 2). The reply to Aizawa is drafted for the owner; nothing has been sent.
   - 2026-12-16 report (section 3g): closed on 12/22 (PR #67 and the model switch released, reply sent).
   - Send Aizawa the evening reply. It is drafted outside this repository and has not been sent.
   - After the site side lifts its server's overseas REST restriction and exposes コラム to the REST API, retest 「投稿先」 and a draft post to コラム (section 3e).
@@ -27,7 +27,8 @@
 - 2026-12-22, released on the owner's request (section 2): PR #67 with the model switch to gpt-6.3-astra at 18:55 JST, then PR #68 at 21:08 JST. Production is `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ`. The owner sent Aizawa the reply that evening (answers about 【要点】, the new setting, the model switch).
 - 2026-12-22 evening: a separate review of the two commits merged without a CodeRabbit review (`3e11c22`, `6553a7a`) found no regression and four edge cases in the author-block replacement and an opening check. PR kotakase2022-jpg/aio#70 fixes three of them (section 7); it was released at 22:23 JST. Production is `dpl_FNfsdFzZZrLh3n8pRcdkd2ZE9CSB`.
 - 2026-12-25: Aizawa's check of articles made after the 12/22 release, relayed by the owner. Two requests (① ②), one question (③), and the Japanese needs no change for now (section 3i). The owner decided the same day that the fix for ③ goes into the same branch.
-- Last updated: 2026-12-25 (Claude Code, local Windows session, worktree `.claude/worktrees/dec25-takeaways-spacing-timeout`: the branch of the same name, based on `main` at `4f20f8b`)
+- 2026-12-25, released on the owner's request (section 2): PR kotakase2022-jpg/aio#72 at 13:18 JST. Production is `dpl_6ZuMXyjhxJDyPknpU7rk7wFUQfYR`.
+- Last updated: 2026-12-25 13:25 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec25-takeaways-spacing-timeout`: `main` after PR #72)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -114,6 +115,12 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - 214 files, the same as the local tree after `.vercelignore` except `.gitignore`. Build READY: Compiled successfully, 20 static pages, 17 API routes, no error lines. Before the promote, the production target was still `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ`.
   - Promote: 201 at 22:23:50 JST; the production target and the `aio-article-generator.vercel.app` alias point to the new deployment. Sign-in-free checks at 22:24 JST: the same results as at 18:56.
   - Rollback of this change only = promote `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ` (PR #68).
+- PR kotakase2022-jpg/aio#72 (12/25 report, section 3i) squash-merged as `cc4815f` at 13:13 JST on 2026-12-25, and released at 13:18 JST. Its tree is identical to the PR head `a1d272d`; CI PASS on `a1d272d`. The owner approved the merge and the release separately in chat.
+  - Method: the same as PR #70, from a clean detached worktree at `cc4815f`; `OPENAI_TEXT_MODEL` unchanged (`gpt-6.3-astra`), nothing to deploy for `aio-store` or the database. Production is now `dpl_6ZuMXyjhxJDyPknpU7rk7wFUQfYR`.
+  - 218 files: 4 added, 19 changed and 0 removed against the previous production, each identical to the local file (`.gitignore` and the two `.env` examples are not uploaded). Build READY: Compiled successfully, 20 static pages, 17 API routes, no error lines. Before the promote, the production target was still `dpl_FNfsdFzZZrLh3n8pRcdkd2ZE9CSB`.
+  - Promote: 201 at 13:18:17 JST; the production target and the `aio-article-generator.vercel.app` alias point to the new deployment. Sign-in-free checks at 13:18 JST: 307 to /demo-login, the login form 200, 401 on nine API calls (generation-jobs and generate-image among them).
+  - Not checked: a generation on production (paid, and it would add a job to Aizawa's logs), so neither the time limit on Vercel nor real image times.
+  - Rollback = promote `dpl_FNfsdFzZZrLh3n8pRcdkd2ZE9CSB` (PR #70).
 
 ## 3. What Was Done
 - ③ cursor pagination for generation logs: `GET /api/generation-logs?cursor=&limit=` returns `{ logs, nextCursor, complete }`; first-page URL unchanged. Stable order = creation time desc + id (saving/posting no longer moves a log between pages). Supabase direct: SQL keyset; gateway (production): pages inside the existing `list_jobs` window (100 jobs / 400 newest-updated rows) and reports `complete:false` when that window is full; local: in-memory keyset. UI: 「さらに古いログを表示（20件ずつ）」, count badge, end/incomplete notices, load-more error keeps the list, automatic refresh keeps the loaded range (≤100).
@@ -356,7 +363,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - Known limits of the change for ③:
   - A text request that hangs is no longer repeated after 150 s. A second one had 105 s at most, about what one article takes, and an article of 5,000 or 6,000 characters may need more than 150 s in one go (not measured).
   - 「画像のみ再作成」 makes every image of the article again, also the finished ones (unchanged).
-  - An upload that is given up goes on. If it succeeds while the server is still running (up to 20 s more), its image is deleted (`after()` in `article-images.ts`). If the server stops first, the file can stay in the storage without an article.
+  - An upload that is given up goes on. If it succeeds while the server is still running (up to 20 s more), its image is deleted (`after()` in `article-images.ts`). If the server stops first or the deletion fails, the file can stay in the storage without an article (a failed deletion is in the server log).
   - The routes for theme candidates (90 s) and competitor research (120 s) have no such deadline, so a repeated request there can still be cut off. No article is lost by that.
 
 ## 4. Files Changed
@@ -397,10 +404,9 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - 2026-11-24: PR #58 and PR #59 are released (section 2). The local session that released PR #59 changed production only by that app release: no WordPress post, no production DB query, no message to Aizawa (the reply is a draft).
 - 2026-12-15: PR #63 is released (section 2). The session changed production only by that app release: no paid generation, no WordPress post, no production DB query. Its only messages to Aizawa were comments on their request document, posted on the owner's instruction: the 7 answers before the release, and the release notice at 16:09 JST (section 0).
 - 2026-12-16: the branch `claude/dec16-natural-score` is not merged and not released. The session that made it changed nothing on production: no paid generation, no env var change, no production DB query, no WordPress post, no message to Aizawa. The scores before and after (section 3g) come from local copies of the stored articles, kept outside this repository.
-- 2026-12-25: the PR of the branch `claude/dec25-takeaways-spacing-timeout` is open, not merged or released. The session that made it changed nothing on production: no paid generation, no production DB query, no WordPress post, no message to Aizawa.
+- 2026-12-25: PR kotakase2022-jpg/aio#72 is released (section 2). Apart from that release, the session changed nothing on production: no paid generation, no production DB query, no WordPress post, no message to Aizawa.
 
 ## 6. Known Issues
-- Production until the release of the 12/25 branch: a generation that is cut off at 300 s during the images loses its finished text (section 3i, ③).
 - Local file store on Windows (not used in production): two jobs that write at the same moment can fail with `EPERM` on the rename in `local-store.ts`. Seen once in a local check on 12/25; code not changed by that branch.
 - The in-app preview shows lists without their bullets, because the CSS reset of the app removes them and `.article-preview` does not set them again. The exported HTML is not affected. Older than the 12/25 branch, not changed.
 - Gateway window: resolved by `aio-store` v6 (`list_job_page`), confirmed in use on 11/17.
@@ -539,6 +545,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   1. A link that the editor had put on the former title 「要点」 was lost in the export, and with it a source that is linked only there. The default title is now replaced only when the heading holds nothing but its text.
   2. An upload that succeeded after it was given up left an image in the storage that belongs to no article. It is now deleted, without making the article wait.
   3. When the wait before a repeated OpenAI request took longer than planned, the request could start with less than 60 s left. The time is now checked again after the wait.
+  - Reviews of the fix `a1d272d`: the Codex review had no findings. CodeRabbit did not review the commit (hourly limit); in the threads it accepted fixes 1 and 2 and added that an image also stays when its deletion fails (section 3i). All three threads are resolved. The owner decided not to wait for another review.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
@@ -626,7 +633,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
 ## 10. Next Recommended Action
-0. 12/25 (section 3i): CodeRabbit review of the open PR, then the merge and the release after the owner's approval. The reply to Aizawa is drafted for the owner and not sent. After the release, watch whether articles are saved without images often: then the text or the images take too long, and the time per step is worth storing.
+0. 12/25 (section 3i): PR #72 is released (section 2). The reply to Aizawa is drafted for the owner and not sent. Watch whether articles are saved without images often: then the text or the images take too long, and the time per step is worth storing.
 0. 12/22 (section 3h): PR #67, the switch to gpt-6.3-astra and PR #68 (要点 setting) are released (section 2).
    - The reply to Aizawa (the answers about 【要点】, the new setting and the model switch) was sent by the owner on 12/22.
    - Production since 22:23 JST: `dpl_FNfsdFzZZrLh3n8pRcdkd2ZE9CSB` (PR #70). Left on purpose: an author heading in a section of its own can show the author twice (section 3h).
