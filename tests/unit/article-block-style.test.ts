@@ -25,7 +25,12 @@ describe("applyPortableBlockStyles", () => {
     { name: "a heading with other words", title: "<h2>この記事のポイント</h2>", expected: "この記事のポイント" },
     { name: "a smaller heading", title: "<h3>先に<strong>押さえる</strong>点</h3>", expected: "先に<strong>押さえる</strong>点" },
     { name: "a paragraph shortened to 要点", title: "<p>要点</p>", expected: "要点" },
-  ])("keeps the words of a title the editor changed: $name", ({ title, expected }) => {
+    {
+      name: "a source linked from the former title",
+      title: '<h2><a href="https://example.com/reference">要点</a></h2>',
+      expected: '<a href="https://example.com/reference">要点</a>',
+    },
+  ])("keeps the words and links of a title the editor changed: $name", ({ title, expected }) => {
     const html = `<section class="aio-key-takeaways">${title}<ul>${items}</ul></section>`;
 
     expect(applyPortableBlockStyles(html)).toBe(box(expected));

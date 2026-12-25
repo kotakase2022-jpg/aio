@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import { truncatePromptLine } from "@/lib/prompt-text";
 import { ApiError } from "@/lib/server/http";
 import { generateImageBase64 } from "@/lib/server/openai";
-import { storeAsset } from "@/lib/server/storage";
+import { deleteStoredAssets, storeAsset } from "@/lib/server/storage";
 import { withTimeout } from "@/lib/server/with-timeout";
 import type {
   ArticleFormPayload,
@@ -42,16 +43,22 @@ export async function createGeneratedArticleImage({
     deadline: { at: deadlineAt, message: IMAGE_TIME_LIMIT_MESSAGE },
   });
   throwIfImageRequestAborted(signal);
+  const upload = storeAsset({
+    buffer: Buffer.from(imageBase64, "base64"),
+    contentType: "image/png",
+    filename: `${slot}.png`,
+    folder: "generated",
+  });
   const stored = await withTimeout(
-    storeAsset({
-      buffer: Buffer.from(imageBase64, "base64"),
-      contentType: "image/png",
-      filename: `${slot}.png`,
-      folder: "generated",
-    }),
+    upload,
     deadlineAt + IMAGE_STORE_GRACE_MS - Date.now(),
     IMAGE_TIME_LIMIT_MESSAGE,
-  );
+  ).catch((error: unknown) => {
+    // An upload that was given up goes on. If it succeeds after all, no article has its image, so
+    // it is deleted. after() keeps the server running for this once the article is saved.
+    after(upload.then(({ path }) => deleteStoredAssets([path]), () => undefined));
+    throw error;
+  });
 
   return {
     id: randomUUID(),

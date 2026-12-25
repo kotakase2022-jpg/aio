@@ -81,6 +81,12 @@ async function callOpenAIJson<T extends { error?: { message?: string; code?: str
   const apiKey = getOpenAIKey();
   const hasTimeForRequest = (delayMs = 0) =>
     !deadline || deadline.at - Date.now() - delayMs >= MIN_TIME_FOR_OPENAI_REQUEST_MS;
+  const waitForNextAttempt = async (attempt: number, delayMs: number) => {
+    if (attempt >= maxRetries || !hasTimeForRequest(delayMs)) return false;
+    await wait(delayMs);
+    // The wait can take longer than planned.
+    return hasTimeForRequest();
+  };
 
   if (deadline && !hasTimeForRequest()) {
     throw new ApiError(deadline.message, 504);
@@ -120,9 +126,7 @@ async function callOpenAIJson<T extends { error?: { message?: string; code?: str
         throw new ApiError(deadline.message, 504);
       }
 
-      const delayMs = getRetryDelayMs(attempt);
-      if (attempt < maxRetries && hasTimeForRequest(delayMs)) {
-        await wait(delayMs);
+      if (await waitForNextAttempt(attempt, getRetryDelayMs(attempt))) {
         continue;
       }
 
@@ -136,10 +140,8 @@ async function callOpenAIJson<T extends { error?: { message?: string; code?: str
       const delayMs = getRetryDelayMs(attempt, response.headers.get("retry-after"));
       if (
         isRetryableOpenAIStatus(response.status, json.error) &&
-        attempt < maxRetries &&
-        hasTimeForRequest(delayMs)
+        (await waitForNextAttempt(attempt, delayMs))
       ) {
-        await wait(delayMs);
         continue;
       }
 

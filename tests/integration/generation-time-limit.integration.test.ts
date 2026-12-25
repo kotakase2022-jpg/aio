@@ -12,6 +12,8 @@ vi.mock("@/lib/server/storage", () => ({
   storeAsset: vi.fn(),
   deleteStoredAssets: vi.fn(async () => undefined),
 }));
+// after() works only while Next.js handles a request.
+vi.mock("next/server", () => ({ after: vi.fn() }));
 
 const SECOND = 1000;
 const TIME_LIMIT_REASON = "制限時間内に画像の作成が終わりませんでした。";
@@ -106,10 +108,7 @@ describe("time limit of an article generation", () => {
 
   test("an image that is ready just before the limit still gets the time to be stored", async () => {
     const { storeAsset } = await import("@/lib/server/storage");
-    vi.mocked(storeAsset).mockImplementation(async ({ filename }) => {
-      await new Promise((resolve) => setTimeout(resolve, 9 * SECOND));
-      return { url: `https://assets.example.com/${filename}`, path: `generated/${filename}`, mode: "supabase" as const };
-    });
+    vi.mocked(storeAsset).mockImplementation(uploadThatTakes(9 * SECOND));
     const { job, run } = await startJob({ imageCount: 1 });
     await finishText(100 * SECOND);
     await until(() => imageRequests.length === 1);
@@ -140,6 +139,28 @@ describe("time limit of an article generation", () => {
     expect(completed.status).toBe("completed");
     expect(completed.steps.find((step) => step.id === "images")?.detail).toContain(TIME_LIMIT_REASON);
     expect((await readDraft(completed.draftId!)).images).toEqual([]);
+  });
+
+  test("an image that is stored after it was given up is deleted, because no article has it", async () => {
+    const { after } = await import("next/server");
+    const { deleteStoredAssets, storeAsset } = await import("@/lib/server/storage");
+    vi.mocked(storeAsset).mockImplementation(uploadThatTakes(20 * SECOND));
+    const { job, run } = await startJob({ imageCount: 1 });
+    await finishText(100 * SECOND);
+    await until(() => imageRequests.length === 1);
+    await vi.advanceTimersByTimeAsync(165 * SECOND);
+    imageRequests[0].answer(imageAnswer());
+    await until(() => vi.mocked(storeAsset).mock.calls.length === 1);
+    await vi.advanceTimersByTimeAsync(15 * SECOND);
+    await finished(run);
+
+    // The article does not wait for it.
+    expect((await readJob(job.id)).status).toBe("completed");
+    expect(deleteStoredAssets).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(5 * SECOND);
+    expect(deleteStoredAssets).toHaveBeenCalledExactlyOnceWith(["generated/featured.png"]);
+    // Nothing else keeps the server running for the upload once the job is done.
+    expect(after).toHaveBeenCalledExactlyOnceWith(expect.any(Promise));
   });
 
   test("no image is paid for when the text leaves too little time", async () => {
@@ -247,6 +268,13 @@ async function finishText(durationMs: number) {
       ],
     }),
   });
+}
+
+function uploadThatTakes(durationMs: number) {
+  return async ({ filename }: { filename: string }) => {
+    await new Promise((resolve) => setTimeout(resolve, durationMs));
+    return { url: `https://assets.example.com/${filename}`, path: `generated/${filename}`, mode: "supabase" as const };
+  };
 }
 
 function imageAnswer() {

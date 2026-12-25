@@ -47,11 +47,12 @@ export function applyPortableBlockStyles(html: string) {
     if (!location?.startTag || !location.endTag || !(isHeading || (title.is("p") && title.next().length > 0))) {
       continue;
     }
-    // A title the editor changed keeps its words.
-    const words =
-      isHeading && title.text().trim() === FORMER_KEY_TAKEAWAYS_HEADING
-        ? KEY_TAKEAWAYS_TITLE
-        : html.slice(location.startTag.endOffset, location.endTag.startOffset);
+    const isFormerTitle =
+      isHeading && title.children().length === 0 && title.text().trim() === FORMER_KEY_TAKEAWAYS_HEADING;
+    // A title the editor changed keeps its words and links.
+    const words = isFormerTitle
+      ? KEY_TAKEAWAYS_TITLE
+      : html.slice(location.startTag.endOffset, location.endTag.startOffset);
     edits.push({
       start: location.startOffset,
       end: location.endOffset,

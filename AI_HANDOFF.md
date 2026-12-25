@@ -335,7 +335,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - The Japanese needs no change for now.
 - Cause of ① and ②: only the tool's own blocks are wrapped in a `<section>` that begins with an H2. The 要点 title was such an H2, so a theme that numbers H2s numbers it too, and a theme that gives the top margin to H2s directly in the content gives none to an H2 inside a section.
 - Change (`src/lib/article-block-style.ts`, new; called from `buildDraftArticleHtml` after sanitizing, like the table styles):
-  - `section.aio-key-takeaways`: the box, title and list styles of Aizawa's sample. The title is a `<p>`. A heading as the first element becomes that paragraph; the former default title 「要点」 becomes 「この記事の要点」, and a title the editor changed keeps its words.
+  - `section.aio-key-takeaways`: the box, title and list styles of Aizawa's sample. The title is a `<p>`. A heading as the first element becomes that paragraph; the former default title 「要点」 becomes 「この記事の要点」, and a title the editor changed keeps its words and links.
   - `aio-faq-block`, `aio-author-block` and `aio-source-block`: `margin-top:40px;` on the section. The author block has the same structure, so it is included. In a theme whose H2 keeps its margin inside a section, the two margins collapse and nothing is doubled.
   - New articles store `<section class="aio-key-takeaways"><p>この記事の要点</p><ul>…` (`placeKeyTakeaways`). Stored articles are not rewritten: the export converts them, so copying again is enough.
   - The preview, 本文HTML, 記事全体のHTML, HTML出力, 入稿セット and WordPress posting all use this export.
@@ -350,13 +350,13 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - The deadline is 270 s after the job was created (`generationWorkDeadlineAt`, `generation-jobs.ts`). The other 30 s are for storing and saving. A test ties it to the `maxDuration` of the route.
   - An image that is not ready by then counts as failed (「制限時間内に画像の作成が終わりませんでした。」). The article is saved, finished images stay in it, and 「画像のみ再作成」 makes the images later. An image that is ready just before the deadline gets up to 10 s more to be stored.
   - A text that is not ready by then ends the job at once, not when the job is 6 minutes old.
-  - OpenAI requests (`openai.ts`, option `deadline`): a request may use all the time left instead of 150 s, a failed one is repeated only while at least 60 s are left, and none starts with less. So no image is requested when the text ends more than 210 s after the start.
+  - OpenAI requests (`openai.ts`, option `deadline`): a request may use all the time left instead of 150 s, a failed one is repeated only while at least 60 s are left (checked before and after the wait), and none starts with less. So no image is requested when the text ends more than 210 s after the start.
   - The message says that the limit is about 5 minutes and that the input is not wrong (`GENERATION_TIME_LIMIT_MESSAGE`).
   - `/api/generate-image` (180 s) works the same way with 150 s from the start of the request: finished images are saved, the others are reported.
 - Known limits of the change for ③:
   - A text request that hangs is no longer repeated after 150 s. A second one had 105 s at most, about what one article takes, and an article of 5,000 or 6,000 characters may need more than 150 s in one go (not measured).
   - 「画像のみ再作成」 makes every image of the article again, also the finished ones (unchanged).
-  - An upload that ends after it was given up stays in the storage without an article.
+  - An upload that is given up goes on. If it succeeds while the server is still running (up to 20 s more), its image is deleted (`after()` in `article-images.ts`). If the server stops first, the file can stay in the storage without an article.
   - The routes for theme candidates (90 s) and competitor research (120 s) have no such deadline, so a repeated request there can still be cut off. No article is lost by that.
 
 ## 4. Files Changed
@@ -535,18 +535,23 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   4. `opening-heading-angle` read the H1 as part of the intro, unlike the other opening checks after `3e11c22`. It now reads the intro without the H1 and the 要点 list.
   - Review of `4fa3bf4` on PR #70 (22:02–22:10 JST): the Codex review (P1) and CodeRabbit (1 Major, 1 Minor) on fix 3, as above. The Minor (an HTML comment or an empty element next to the heading defeated the "only the heading" test) concerned the same code and went with it. Each change left in the PR now removes less than `main` does.
   - Review of `3b532e9`, the revert: the Codex review had no findings (22:15 JST); CodeRabbit skipped it (rate limit). Both threads were resolved after the revert. Squash-merged as `132cf51` at 22:22 JST after CI PASS on `3b532e9`; `npm run quality` passed on `4fa3bf4` (unit 747, contract 15, E2E 91, build), and lint and unit 747 on `3b532e9`.
+- PR kotakase2022-jpg/aio#72 (branch `claude/dec25-takeaways-spacing-timeout`, section 3i), reviews of `a387e38` on 12/25: the Codex review had no findings; CodeRabbit had 3 Minor findings. All three were real and are fixed in the next commit, with tests that fail on `a387e38`:
+  1. A link that the editor had put on the former title 「要点」 was lost in the export, and with it a source that is linked only there. The default title is now replaced only when the heading holds nothing but its text.
+  2. An upload that succeeded after it was given up left an image in the storage that belongs to no article. It is now deleted, without making the article wait.
+  3. When the wait before a repeated OpenAI request took longer than planned, the request could start with less than 60 s left. The time is now checked again after the wait.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
 
 ## 9. Verification Results
 - 12/25 (branch `claude/dec25-takeaways-spacing-timeout`), local Windows session:
-  - Final tree with ① ② ③: typecheck, lint and integrity (69 files) PASS; 63 files / 780 tests PASS; contract 15 PASS; coverage S/B/F/L 89.64/81.37/93.81/90.31%; build PASS; E2E 92/92 PASS. The E2E tests ran in six parts at the same time, each with its own server and data folder.
+  - Final tree with ① ② ③: typecheck, lint and integrity (69 files) PASS; 63 files / 784 tests PASS; contract 15 PASS; coverage S/B/F/L 89.64/81.38/93.73/90.32%; build PASS; E2E 92/92 PASS. The E2E tests ran in six parts at the same time, each with its own server and data folder.
   - ① ②: the changed expectations and the new export tests fail on the previous code. The new author-section case fails without the change in `findSectionOfHeading`.
   - ③: the time limit tests and the deadline tests of the OpenAI client were written first and fail on the previous code. With any one of nine parts of the change undone or altered (deadline of the text, deadline of the images, limits, time for the upload, message and others), at least one test fails.
   - ③ in real time, on a local production build with a real browser and a stand-in for OpenAI that never answers an image request:
     - No image finished: the article was saved 270.0 s after the job was created and was on the screen 2 s later, with the reason and the note about 「画像のみ再作成」. That button then made both images.
     - One of two images finished: the article was saved after 270.0 s with that image, and the message named the other one. 「画像のみ再作成」 made both again.
+  - Late uploads, on a real local server with shortened limits and a stand-in for the storage gateway: a generation and 「画像のみ再作成」 both gave up a slow upload in time, and its image was deleted as soon as the upload ended.
   - ③ not checked: Vercel, and real OpenAI response times (no paid generation was run).
   - Nine articles saved locally (five production jobs, four gpt-6.3-astra trials), exported by the code of `main` and by the branch: apart from the new styles and the 要点 title, every byte is the same, and exporting the result again changes nothing.
   - Rendered in a page that imitates the described theme (numbered H2s, no top margin for an H2 inside a section): the space above FAQ, author and sources goes from 16px to 40px, the same as the other headings, and 要点 is no longer numbered. With a theme that keeps the margin it stays at 57px, not doubled. At a width of 375px nothing overflows.

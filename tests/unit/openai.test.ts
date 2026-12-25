@@ -139,6 +139,23 @@ describe("OpenAI server wrapper", () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     });
 
+    test.each([
+      { name: "a rate limit", fail: async () => rateLimit(), status: 429 },
+      { name: "a lost connection", fail: async () => { throw new TypeError("fetch failed"); }, status: 502 },
+    ])("a wait after $name that ends too late is not followed by a request", async ({ fail, status }) => {
+      process.env.OPENAI_RETRY_BASE_DELAY_MS = "10000";
+      vi.useFakeTimers();
+      vi.stubGlobal("fetch", vi.fn(fail));
+      const result = generateImageBase64("prompt", { deadline: { at: Date.now() + 75_000, message } })
+        .catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(9_999);
+      // A busy or suspended server: the clock is 10 s further when the timer of the wait fires.
+      vi.setSystemTime(Date.now() + 10_000);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toMatchObject({ status });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
     test("a structured text response follows the same deadline", async () => {
       vi.useFakeTimers();
       vi.stubGlobal("fetch", vi.fn(answerAfter(600_000, image)));
