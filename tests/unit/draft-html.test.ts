@@ -567,7 +567,7 @@ describe("draft HTML rendering", () => {
       },
     );
 
-    expect(html).toContain('<section class="aio-key-takeaways"><h2>要点</h2><ul><li>導入の要点</li></ul></section>');
+    expect(html).toMatch(new RegExp('<section class="aio-key-takeaways"[^>]*><p[^>]*>この記事の要点</p><ul[^>]*><li>導入の要点</li></ul></section>'));
     expect(html).toContain("<h2>本題</h2><p>保持する本文です。</p>");
     expect(html).toContain('src="https://app.example.com/uploads/authors/test-author.png"');
     expect(html.match(/この記事の執筆者/g)).toHaveLength(2);
@@ -595,6 +595,12 @@ describe("draft HTML rendering", () => {
       body: "<section><h2>この記事の執筆者</h2><p>Test Author</p><p>[old author image]</p><h2>本題</h2><p>保持する本文です。</p></section>",
       removed: "[old author image]",
       kept: "<h2>本題</h2><p>保持する本文です。</p></section>",
+    },
+    {
+      name: "a section that wraps the intro and the 要点 list, with no other heading",
+      body: '<section><p>保持する本文です。</p><section class="aio-key-takeaways"><p>この記事の要点</p><ul><li>導入の要点</li></ul></section><h2>この記事の執筆者</h2><p>Test Author</p><p>[old author image]</p></section>',
+      removed: "[old author image]",
+      kept: "<li>導入の要点</li></ul></section></section>",
     },
   ])("replaces an AI-written author section in $name and keeps the body", ({ body, removed, kept }) => {
     const html = buildDraftArticleHtml(
@@ -865,7 +871,7 @@ describe("draft HTML rendering", () => {
     );
 
     expect(html).toContain('class="aio-source-block"');
-    expect(html).toContain('aria-label="参考資料・出典"><h2>参考資料・出典</h2>');
+    expect(html).toContain('aria-label="参考資料・出典" style="margin-top:40px;"><h2>参考資料・出典</h2>');
     expect(html).toContain(
       '<p>Reference page<br />（<a href="https://example.com/reference" target="_blank" rel="noopener noreferrer">参照ページ</a>）</p>',
     );
@@ -1561,9 +1567,9 @@ describe("draft HTML rendering", () => {
 
       const html = buildDraftArticleHtml(draft);
       const body = html.indexOf("<h2>資金繰りの確認</h2>");
-      const faq = html.indexOf('<section class="aio-faq-block" aria-label="よくある質問（FAQ）"><h2>よくある質問（FAQ）</h2>');
-      const author = html.indexOf('class="aio-author-block"');
-      const sources = html.indexOf('<section class="aio-source-block" aria-label="参考資料・出典"><h2>参考資料・出典</h2>');
+      const faq = html.indexOf('<section class="aio-faq-block" aria-label="よくある質問（FAQ）" style="margin-top:40px;"><h2>よくある質問（FAQ）</h2>');
+      const author = html.indexOf('<section class="aio-author-block" aria-label="この記事の執筆者" style="margin-top:40px;"><h2>この記事の執筆者</h2>');
+      const sources = html.indexOf('<section class="aio-source-block" aria-label="参考資料・出典" style="margin-top:40px;"><h2>参考資料・出典</h2>');
 
       expect(body).toBe(0);
       expect(faq).toBeGreaterThan(body);
@@ -1596,6 +1602,31 @@ describe("draft HTML rendering", () => {
       expect(html).not.toContain("color:red");
       expect(buildDraftArticleHtml(createSampleDraft({ editedBodyHtml: html, faqItems: [], images: [], author: {} })))
         .toBe(html);
+    });
+
+    test.each([
+      { name: "an earlier article", title: "<h2>要点</h2>" },
+      { name: "a new article", title: "<p>この記事の要点</p>" },
+    ])("exports the 要点 list of $name as a box that no theme numbers as a heading", ({ title }) => {
+      const draft = createSampleDraft({
+        editedBodyHtml: `<p>計画を先に作ります。</p><section class="aio-key-takeaways">${title}<ul><li>資金繰り表を用意する</li></ul></section><h2>資金繰りの確認</h2><p>入金日を並べます。</p>`,
+        faqItems: [{ question: "計画はいつ作りますか？", answer: "申し込みの前に作ります。" }],
+        images: [],
+        author: {},
+      });
+      draft.aiResult = { ...draft.aiResult, sources: [declaredSource] };
+
+      const html = buildDraftArticleHtml(draft);
+
+      expect(html).toContain(
+        '<section class="aio-key-takeaways" style="background-color:#eaeaea;padding:24px;margin:30px 0;border-radius:4px;"><p style="font-size:18px;font-weight:bold;margin:0 0 12px;padding-bottom:10px;border-bottom:1px solid #cccccc;">この記事の要点</p><ul style="background:transparent;margin:0;padding:0 0 0 20px;"><li>資金繰り表を用意する</li></ul></section>',
+      );
+      expect([...html.matchAll(/<h2>(.*?)<\/h2>/g)].map((match) => match[1])).toEqual([
+        "資金繰りの確認",
+        "よくある質問（FAQ）",
+        "参考資料・出典",
+      ]);
+      expect(buildDraftArticleHtml({ ...draft, editedBodyHtml: html })).toBe(html);
     });
 
     test("moves a 参考資料 section written in the body into the end-of-article block", () => {

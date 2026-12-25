@@ -5,6 +5,8 @@ import { errorJson, okJson } from "@/lib/server/http";
 
 export const runtime = "nodejs";
 export const maxDuration = 180;
+// The rest of the 180 seconds is for storing the finished images and saving the article.
+const IMAGE_WORK_LIMIT_MS = 150_000;
 
 const requestSchema = z.object({
   prompt: z.string().min(10),
@@ -19,12 +21,14 @@ const schema = z.object({
 });
 
 export async function POST(request: Request) {
+  const deadlineAt = Date.now() + IMAGE_WORK_LIMIT_MS;
   try {
     const body = schema.parse(await request.json());
     const result = await regenerateDraftImages({
       draft: parseArticleDraft(body.draft),
       requests: body.requests,
       signal: request.signal,
+      deadlineAt,
     });
 
     return okJson(result);

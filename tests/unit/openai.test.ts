@@ -59,6 +59,116 @@ describe("OpenAI server wrapper", () => {
     }
   });
 
+  describe("with a deadline", () => {
+    const message = "制限時間内に終わりませんでした。";
+
+    function answerAfter(ms: number, response: () => Response) {
+      return (_url: string, { signal }: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          setTimeout(() => resolve(response()), ms);
+          signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+        });
+    }
+    const image = () => Response.json({ data: [{ b64_json: "aW1hZ2U=" }] });
+    const serverError = () => Response.json({ error: { message: "overloaded", code: "server_error" } }, { status: 500 });
+    const rateLimit = () =>
+      Response.json({ error: { message: "slow down", code: "rate_limit" } }, { status: 429, headers: { "retry-after": "10" } });
+
+    test("a request may use all the time that is left, and ends exactly then", async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal("fetch", vi.fn(answerAfter(600_000, image)));
+      let outcome: unknown;
+      void generateImageBase64("prompt", { deadline: { at: Date.now() + 200_000, message } }).catch((error: unknown) => {
+        outcome = error;
+      });
+
+      // Without a deadline this attempt would end after 150 s and a hopeless second one would start.
+      await vi.advanceTimersByTimeAsync(199_999);
+      expect(outcome).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(outcome).toMatchObject({ status: 504, message });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test("an answer that arrives before the deadline is used", async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal("fetch", vi.fn(answerAfter(199_000, image)));
+      const result = generateImageBase64("prompt", { deadline: { at: Date.now() + 200_000, message } });
+      await vi.advanceTimersByTimeAsync(199_000);
+      await expect(result).resolves.toBe("aW1hZ2U=");
+    });
+
+    test("no request is sent when less than a minute is left", async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal("fetch", vi.fn(answerAfter(1_000, image)));
+      await expect(
+        generateImageBase64("prompt", { deadline: { at: Date.now() + 59_999, message } }),
+      ).rejects.toMatchObject({ status: 504, message });
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    test("a failed request is repeated while a minute is left, and not later", async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal("fetch", vi.fn()
+        .mockImplementationOnce(answerAfter(100_000, serverError))
+        .mockImplementationOnce(answerAfter(50_000, image)));
+      const repeated = generateImageBase64("prompt", { deadline: { at: Date.now() + 160_000, message } });
+      await vi.advanceTimersByTimeAsync(150_000);
+      await expect(repeated).resolves.toBe("aW1hZ2U=");
+      expect(fetch).toHaveBeenCalledTimes(2);
+
+      vi.stubGlobal("fetch", vi.fn(answerAfter(100_001, serverError)));
+      const notRepeated = generateImageBase64("prompt", { deadline: { at: Date.now() + 160_000, message } })
+        .catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(160_000);
+      // The cause is reported, not the time limit: the server failed before the time was up.
+      expect(await notRepeated).toMatchObject({
+        status: 500,
+        message: expect.stringContaining("OpenAI側で一時的なエラー"),
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test("the wait that a rate limit asks for counts against the time that is left", async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal("fetch", vi.fn(answerAfter(95_000, rateLimit)));
+      const result = generateImageBase64("prompt", { deadline: { at: Date.now() + 160_000, message } })
+        .catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(160_000);
+      expect(await result).toMatchObject({ status: 429, message: expect.stringContaining("レート制限") });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      { name: "a rate limit", fail: async () => rateLimit(), status: 429 },
+      { name: "a lost connection", fail: async () => { throw new TypeError("fetch failed"); }, status: 502 },
+    ])("a wait after $name that ends too late is not followed by a request", async ({ fail, status }) => {
+      process.env.OPENAI_RETRY_BASE_DELAY_MS = "10000";
+      vi.useFakeTimers();
+      vi.stubGlobal("fetch", vi.fn(fail));
+      const result = generateImageBase64("prompt", { deadline: { at: Date.now() + 75_000, message } })
+        .catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(9_999);
+      // A busy or suspended server: the clock is 10 s further when the timer of the wait fires.
+      vi.setSystemTime(Date.now() + 10_000);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toMatchObject({ status });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    test("a structured text response follows the same deadline", async () => {
+      vi.useFakeTimers();
+      vi.stubGlobal("fetch", vi.fn(answerAfter(600_000, image)));
+      const result = createStructuredResponse({
+        instructions: "Return JSON.", input: "{}", schemaName: "deadline_schema", schema: { type: "object" },
+        timeoutMs: 1_000, deadline: { at: Date.now() + 90_000, message },
+      }).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(await result).toMatchObject({ status: 504, message });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test("fails with Japanese setup guidance when OPENAI_API_KEY is missing", async () => {
     delete process.env.OPENAI_API_KEY;
     vi.stubGlobal("fetch", vi.fn());

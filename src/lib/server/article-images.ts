@@ -1,14 +1,20 @@
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import { truncatePromptLine } from "@/lib/prompt-text";
 import { ApiError } from "@/lib/server/http";
 import { generateImageBase64 } from "@/lib/server/openai";
-import { storeAsset } from "@/lib/server/storage";
+import { deleteStoredAssets, storeAsset } from "@/lib/server/storage";
+import { withTimeout } from "@/lib/server/with-timeout";
 import type {
   ArticleFormPayload,
   ArticleGenerationResult,
   ArticleImage,
   ImagePrompt,
 } from "@/types/aio";
+
+const IMAGE_TIME_LIMIT_MESSAGE = "制限時間内に画像の作成が終わりませんでした。";
+// An image that is ready just before the deadline still gets this long to be stored.
+const IMAGE_STORE_GRACE_MS = 10_000;
 
 export type ArticleImageFailure = {
   slot: "featured" | "inline-1" | "inline-2";
@@ -22,21 +28,36 @@ export async function createGeneratedArticleImage({
   slot,
   altText,
   signal,
+  deadlineAt,
 }: {
   prompt: string;
   slot: "featured" | "inline-1" | "inline-2";
   altText?: string;
   signal?: AbortSignal;
+  /** An image that is not ready by then is given up, so the caller can still save its article. */
+  deadlineAt: number;
 }) {
   throwIfImageRequestAborted(signal);
   const finalPrompt = buildProductionImagePrompt(prompt, slot);
-  const imageBase64 = await generateImageBase64(finalPrompt);
+  const imageBase64 = await generateImageBase64(finalPrompt, {
+    deadline: { at: deadlineAt, message: IMAGE_TIME_LIMIT_MESSAGE },
+  });
   throwIfImageRequestAborted(signal);
-  const stored = await storeAsset({
+  const upload = storeAsset({
     buffer: Buffer.from(imageBase64, "base64"),
     contentType: "image/png",
     filename: `${slot}.png`,
     folder: "generated",
+  });
+  const stored = await withTimeout(
+    upload,
+    deadlineAt + IMAGE_STORE_GRACE_MS - Date.now(),
+    IMAGE_TIME_LIMIT_MESSAGE,
+  ).catch((error: unknown) => {
+    // An upload that was given up goes on. If it succeeds after all, no article has its image, so
+    // it is deleted. after() keeps the server running for this once the article is saved.
+    after(upload.then(({ path }) => deleteStoredAssets([path]), () => undefined));
+    throw error;
   });
 
   return {
@@ -63,8 +84,9 @@ export async function createArticleImagesForDraft(
   article: ArticleGenerationResult,
   form: ArticleFormPayload,
   options: {
+    deadlineAt: number;
     onImageFailure?: (failure: ArticleImageFailure) => void;
-  } = {},
+  },
 ) {
   const imageCount = normalizeImageCount(form.imageCount);
   if (imageCount === 0) {
@@ -98,6 +120,7 @@ export async function createArticleImagesForDraft(
         prompt: prompt.prompt,
         slot: prompt.slot,
         altText: prompt.alt_text,
+        deadlineAt: options.deadlineAt,
       }),
     ),
   );

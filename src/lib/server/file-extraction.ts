@@ -3,6 +3,7 @@ import { inflateSync } from "node:zlib";
 import * as cheerio from "cheerio";
 import JSZip from "jszip";
 import { ApiError } from "@/lib/server/http";
+import { withTimeout } from "@/lib/server/with-timeout";
 import { truncateText } from "@/lib/utils";
 
 export const SUPPORTED_ATTACHMENT_EXTENSIONS = [
@@ -86,7 +87,11 @@ export async function extractAttachmentText({
 
 async function extractPdfText(buffer: Buffer) {
   try {
-    return await withTimeout(extractPdfTextWithPdfJs(buffer), PDF_PARSE_TIMEOUT_MS);
+    return await withTimeout(
+      extractPdfTextWithPdfJs(buffer),
+      PDF_PARSE_TIMEOUT_MS,
+      "ファイル解析がタイムアウトしました。",
+    );
   } catch (error) {
     const fallbackText = extractPdfTextFallback(buffer);
     if (isHumanReadableText(fallbackText)) {
@@ -792,22 +797,4 @@ function firstMatch(value: string, pattern: RegExp) {
 
 function naturalCompare(a: string, b: string) {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
-}
-
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_, reject) => {
-        timer = setTimeout(() => {
-          reject(new ApiError("ファイル解析がタイムアウトしました。", 504));
-        }, timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
 }

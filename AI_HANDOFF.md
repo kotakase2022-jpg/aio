@@ -3,7 +3,8 @@
 ## 0. Current Loop Phase
 - Current owner: Claude Code
 - Next owner: User / Codex. Remaining:
-  - 2026-12-16 report (section 3g): Aizawa checked PR #63 and still finds the generated Japanese unnatural. PR kotakase2022-jpg/aio#67 (branch `claude/dec16-natural-score`) stops two checks from deducting for missing keywords and removes the verb examples from the prompt. On 12/17 the owner approved its merge and release after the CodeRabbit review. Aizawa is asked before any switch of the production model to gpt-6.3-astra. A reply to Aizawa is drafted for the owner; nothing has been sent about the 12/16 report.
+  - 2026-12-25 report (section 3i): ① the 要点 box, ② the space above FAQ and sources, and the fix for ③ the time limit error during image generation are implemented on the branch `claude/dec25-takeaways-spacing-timeout`. The PR of that branch was opened on 12/25; it is not merged or released yet. The reply to Aizawa is drafted for the owner; nothing has been sent.
+  - 2026-12-16 report (section 3g): closed on 12/22 (PR #67 and the model switch released, reply sent).
   - Send Aizawa the evening reply. It is drafted outside this repository and has not been sent.
   - After the site side lifts its server's overseas REST restriction and exposes コラム to the REST API, retest 「投稿先」 and a draft post to コラム (section 3e).
   - Clean up own test records, with approval.
@@ -25,7 +26,8 @@
 - 2026-12-22: Aizawa approved PR #67 and the switch to gpt-6.3-astra, relayed by the owner, who asked for the implementation and release. Aizawa also asked about the 【要点】 list at the end (section 3h): it was an AIO fallback added only when the body had no list. PR kotakase2022-jpg/aio#68 (branch `claude/dec22-key-takeaways`) makes it a form setting (default なし) that places the list right after the intro.
 - 2026-12-22, released on the owner's request (section 2): PR #67 with the model switch to gpt-6.3-astra at 18:55 JST, then PR #68 at 21:08 JST. Production is `dpl_63QtUkMaPZm7bMyNRPUku4KbayQQ`. The owner sent Aizawa the reply that evening (answers about 【要点】, the new setting, the model switch).
 - 2026-12-22 evening: a separate review of the two commits merged without a CodeRabbit review (`3e11c22`, `6553a7a`) found no regression and four edge cases in the author-block replacement and an opening check. PR kotakase2022-jpg/aio#70 fixes three of them (section 7); it was released at 22:23 JST. Production is `dpl_FNfsdFzZZrLh3n8pRcdkd2ZE9CSB`.
-- Last updated: 2026-12-22 22:30 JST (Claude Code, local Windows session, worktree `.claude/worktrees/dec22-key-takeaways`: `main` after PR #70)
+- 2026-12-25: Aizawa's check of articles made after the 12/22 release, relayed by the owner. Two requests (① ②), one question (③), and the Japanese needs no change for now (section 3i). The owner decided the same day that the fix for ③ goes into the same branch.
+- Last updated: 2026-12-25 (Claude Code, local Windows session, worktree `.claude/worktrees/dec25-takeaways-spacing-timeout`: the branch of the same name, based on `main` at `4f20f8b`)
 
 ## 1. Current Goal
 Aizawa 11/16 re-verification: the four article structures were confirmed fine. Remaining items:
@@ -325,6 +327,38 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Author block (`draft-html.ts`, `removeExistingAuthorProfileBlock`): when an uploaded portrait replaces an AI-written author section, the section removed is found by nesting (`findSectionOfHeading`): the innermost section still open at the author heading, up to its own closing tag. Sections closed before the heading (the 要点 list) are skipped and child sections inside it are included. A section with another heading before the author heading, or a heading of its level or higher after it, is a wrapper of the whole article and is left; then only the heading and what follows it up to the next heading, section tag or `</section>` are removed. Left as it is: an author heading in a section of its own (`<section><section><h2>この記事の執筆者</h2></section>…`) removes only that section, so the old name or portrait can stay next to the managed block; going up to the section around it could remove article text (CodeRabbit and Codex on PR #70). Trade-off: an AI-written author section whose author heading is an H3 and whose name is also an H3 is taken as a wrapper, so its name and bio stay next to the managed block. In both cases the author shows twice and nothing of the article is lost. Before, the match started at the first `<section>` of the body, so the 要点 section near the top made it delete everything from there to the author heading in the preview, copy and export.
   - Stored articles keep their body as stored, with or without a list at the end.
 
+## 3i. Aizawa 12/25: the 要点 box, the space above FAQ and sources, and the time limit (branch `claude/dec25-takeaways-spacing-timeout`)
+- Report, 12/25 (their own Google document, not copied here):
+  - ① The title of the 要点 list is counted as a heading. They want the title 「この記事の要点」 and the list in one box with a background, the title bold with a line under it, not an H2, and not part of heading numbers or a table of contents. They attached HTML that works on their site.
+  - ② After pasting the HTML into WordPress, FAQ and 参考資料・出典 sit too close to the text above them. They want the same space as the other headings, across the whole article. They added `margin-top:40px;` to the two sections by hand and leave the code to us.
+  - ③ A question: a generation stopped with 「記事生成が制限時間を超えたため停止しました。」 on the step 「画像生成または反映」. What is the limit, and what do we think caused it?
+  - The Japanese needs no change for now.
+- Cause of ① and ②: only the tool's own blocks are wrapped in a `<section>` that begins with an H2. The 要点 title was such an H2, so a theme that numbers H2s numbers it too, and a theme that gives the top margin to H2s directly in the content gives none to an H2 inside a section.
+- Change (`src/lib/article-block-style.ts`, new; called from `buildDraftArticleHtml` after sanitizing, like the table styles):
+  - `section.aio-key-takeaways`: the box, title and list styles of Aizawa's sample. The title is a `<p>`. A heading as the first element becomes that paragraph; the former default title 「要点」 becomes 「この記事の要点」, and a title the editor changed keeps its words and links.
+  - `aio-faq-block`, `aio-author-block` and `aio-source-block`: `margin-top:40px;` on the section. The author block has the same structure, so it is included. In a theme whose H2 keeps its margin inside a section, the two margins collapse and nothing is doubled.
+  - New articles store `<section class="aio-key-takeaways"><p>この記事の要点</p><ul>…` (`placeKeyTakeaways`). Stored articles are not rewritten: the export converts them, so copying again is enough.
+  - The preview, 本文HTML, 記事全体のHTML, HTML出力, 入稿セット and WordPress posting all use this export.
+  - `findSectionOfHeading` (`draft-html.ts`): a section that holds the 要点 list before the author heading is a wrapper of the article. The H2 title used to show that; without this, replacing an AI-written author section could remove the intro and the list.
+- ③ What the code and the records show:
+  - One generation (URL fetch, text, images, save) is one server run of at most 300 s (`maxDuration` of `/api/generation-jobs`; also the maximum of the Vercel Hobby plan). A run that is cut off cannot record anything, so the job is marked failed with that message once it is 6 minutes old (`GENERATION_JOB_EXPIRY_MS`).
+  - Inside it: 15 s per URL, one after another; the text up to 150 s per attempt and the images, in parallel, up to 150 s per attempt, both with up to 2 retries by default (`OPENAI_MAX_RETRIES`). One slow or repeated call is enough to use up the 300 s.
+  - Five production jobs of 12/15 and 12/16 (gpt-5.5, 2 images, 4,000 characters) took 211 to 239 s in total, so 61 to 89 s were left.
+  - The message on the image step means that the run was cut off while an image was still being made. The text was finished by then, but the draft is saved only after the images, so it was lost. Nothing was wrong with the input, although the message says to check it (many URLs only add to the time).
+  - Not verified: which image was slow or repeated (no time per step is stored, and the logs are gone after an hour), and whether jobs take longer since the switch to gpt-6.3-astra on 12/22 (its text took 99 to 106 s in local trials). The production records were not read for this.
+- Change for ③ (the owner's decision of 12/25): one deadline for the text and the images, so a slow image can no longer cost the finished article.
+  - The deadline is 270 s after the job was created (`generationWorkDeadlineAt`, `generation-jobs.ts`). The other 30 s are for storing and saving. A test ties it to the `maxDuration` of the route.
+  - An image that is not ready by then counts as failed (「制限時間内に画像の作成が終わりませんでした。」). The article is saved, finished images stay in it, and 「画像のみ再作成」 makes the images later. An image that is ready just before the deadline gets up to 10 s more to be stored.
+  - A text that is not ready by then ends the job at once, not when the job is 6 minutes old.
+  - OpenAI requests (`openai.ts`, option `deadline`): a request may use all the time left instead of 150 s, a failed one is repeated only while at least 60 s are left (checked before and after the wait), and none starts with less. So no image is requested when the text ends more than 210 s after the start.
+  - The message says that the limit is about 5 minutes and that the input is not wrong (`GENERATION_TIME_LIMIT_MESSAGE`).
+  - `/api/generate-image` (180 s) works the same way with 150 s from the start of the request: finished images are saved, the others are reported.
+- Known limits of the change for ③:
+  - A text request that hangs is no longer repeated after 150 s. A second one had 105 s at most, about what one article takes, and an article of 5,000 or 6,000 characters may need more than 150 s in one go (not measured).
+  - 「画像のみ再作成」 makes every image of the article again, also the finished ones (unchanged).
+  - An upload that is given up goes on. If it succeeds while the server is still running (up to 20 s more), its image is deleted (`after()` in `article-images.ts`). If the server stops first, the file can stay in the storage without an article.
+  - The routes for theme candidates (90 s) and competitor research (120 s) have no such deadline, so a repeated request there can still be cut off. No article is lost by that.
+
 ## 4. Files Changed
 - `src/lib/server/generation-jobs.ts`, `src/lib/server/article-generation-job-runner.ts`, `src/lib/server/drafts.ts`, `src/types/aio.ts`
 - `src/app/api/generation-logs/route.ts`, `src/app/api/generation-jobs/[id]/route.ts`, `src/app/api/save-draft/route.ts`, `src/app/api/approve-draft/route.ts`
@@ -346,6 +380,12 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   - Code: `src/lib/article-quality.ts`, `src/lib/quality-edit-guidance.ts`, `src/lib/quality-regeneration-action.ts`, `src/lib/server/article-generation.ts`.
   - Tests: `tests/unit/article-quality.test.ts`, `tests/unit/article-generation.test.ts`, `tests/unit/quality-edit-guidance.test.ts`, `tests/unit/quality-regeneration-action-coverage.test.ts`, `tests/e2e/aio-workflow.spec.ts`.
   - Docs: this file.
+- 12/25 branch `claude/dec25-takeaways-spacing-timeout` (section 3i):
+  - Code, ① ②: `src/lib/article-block-style.ts` (new), `src/lib/article-table-style.ts` (its helpers are exported, no change in behavior), `src/lib/draft-html.ts`, `src/lib/server/article-generation.ts`.
+  - Code, ③: `src/lib/server/openai.ts`, `src/lib/server/generation-jobs.ts`, `src/lib/server/article-generation-job-runner.ts`, `src/lib/server/article-generation.ts`, `src/lib/server/article-images.ts`, `src/lib/server/draft-image-regeneration.ts`, `src/app/api/generate-image/route.ts`, `src/lib/server/with-timeout.ts` (new; the helper of `src/lib/server/file-extraction.ts`, moved so that both use it).
+  - Tests, ① ②: `tests/unit/article-block-style.test.ts` (new), `tests/unit/draft-html.test.ts`, `tests/unit/article-generation.test.ts`, `tests/unit/article-quality.test.ts`, `tests/e2e/aio-workflow.spec.ts`.
+  - Tests, ③: `tests/integration/generation-time-limit.integration.test.ts` (new), `tests/unit/openai.test.ts`, `tests/unit/article-images.test.ts`, `tests/integration/image-regeneration.integration.test.ts`, `tests/integration/generation-job-recovery.integration.test.ts`.
+  - Docs: this file.
 
 ## 5. Current Status
 - Local quality gate: see section 9 (all steps run in this session on 2026-11-16).
@@ -357,8 +397,12 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - 2026-11-24: PR #58 and PR #59 are released (section 2). The local session that released PR #59 changed production only by that app release: no WordPress post, no production DB query, no message to Aizawa (the reply is a draft).
 - 2026-12-15: PR #63 is released (section 2). The session changed production only by that app release: no paid generation, no WordPress post, no production DB query. Its only messages to Aizawa were comments on their request document, posted on the owner's instruction: the 7 answers before the release, and the release notice at 16:09 JST (section 0).
 - 2026-12-16: the branch `claude/dec16-natural-score` is not merged and not released. The session that made it changed nothing on production: no paid generation, no env var change, no production DB query, no WordPress post, no message to Aizawa. The scores before and after (section 3g) come from local copies of the stored articles, kept outside this repository.
+- 2026-12-25: the PR of the branch `claude/dec25-takeaways-spacing-timeout` is open, not merged or released. The session that made it changed nothing on production: no paid generation, no production DB query, no WordPress post, no message to Aizawa.
 
 ## 6. Known Issues
+- Production until the release of the 12/25 branch: a generation that is cut off at 300 s during the images loses its finished text (section 3i, ③).
+- Local file store on Windows (not used in production): two jobs that write at the same moment can fail with `EPERM` on the rename in `local-store.ts`. Seen once in a local check on 12/25; code not changed by that branch.
+- The in-app preview shows lists without their bullets, because the CSS reset of the app removes them and `.article-preview` does not set them again. The exported HTML is not affected. Older than the 12/25 branch, not changed.
 - Gateway window: resolved by `aio-store` v6 (`list_job_page`), confirmed in use on 11/17.
 - Accepted by the owner as known limitations (11/17): the late-write duplicate window and the browser clock jump (sections 3b and 7). A full guard needs a save-RPC migration; a follow-up task was suggested.
 - Security, separate task (owner, 11/17): `src/app/api/demo-auth/route.ts` accepts a default code committed in this public repository when `DEMO_ACCESS_CODE` is unset. The owner confirms the production `DEMO_ACCESS_CODE` holds a strong, non-default value (sets it and redeploys if not), then the fallback is removed. Production specifics are reported to the owner directly, not in this public repository.
@@ -491,11 +535,28 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
   4. `opening-heading-angle` read the H1 as part of the intro, unlike the other opening checks after `3e11c22`. It now reads the intro without the H1 and the 要点 list.
   - Review of `4fa3bf4` on PR #70 (22:02–22:10 JST): the Codex review (P1) and CodeRabbit (1 Major, 1 Minor) on fix 3, as above. The Minor (an HTML comment or an empty element next to the heading defeated the "only the heading" test) concerned the same code and went with it. Each change left in the PR now removes less than `main` does.
   - Review of `3b532e9`, the revert: the Codex review had no findings (22:15 JST); CodeRabbit skipped it (rate limit). Both threads were resolved after the revert. Squash-merged as `132cf51` at 22:22 JST after CI PASS on `3b532e9`; `npm run quality` passed on `4fa3bf4` (unit 747, contract 15, E2E 91, build), and lint and unit 747 on `3b532e9`.
+- PR kotakase2022-jpg/aio#72 (branch `claude/dec25-takeaways-spacing-timeout`, section 3i), reviews of `a387e38` on 12/25: the Codex review had no findings; CodeRabbit had 3 Minor findings. All three were real and are fixed in the next commit, with tests that fail on `a387e38`:
+  1. A link that the editor had put on the former title 「要点」 was lost in the export, and with it a source that is linked only there. The default title is now replaced only when the heading holds nothing but its text.
+  2. An upload that succeeded after it was given up left an image in the storage that belongs to no article. It is now deleted, without making the article wait.
+  3. When the wait before a repeated OpenAI request took longer than planned, the request could start with less than 60 s left. The time is now checked again after the wait.
 
 ## 8. Optional Bugbot Findings
 - Status: Not run.
 
 ## 9. Verification Results
+- 12/25 (branch `claude/dec25-takeaways-spacing-timeout`), local Windows session:
+  - Final tree with ① ② ③: typecheck, lint and integrity (69 files) PASS; 63 files / 784 tests PASS; contract 15 PASS; coverage S/B/F/L 89.64/81.38/93.73/90.32%; build PASS; E2E 92/92 PASS. The E2E tests ran in six parts at the same time, each with its own server and data folder.
+  - ① ②: the changed expectations and the new export tests fail on the previous code. The new author-section case fails without the change in `findSectionOfHeading`.
+  - ③: the time limit tests and the deadline tests of the OpenAI client were written first and fail on the previous code. With any one of nine parts of the change undone or altered (deadline of the text, deadline of the images, limits, time for the upload, message and others), at least one test fails.
+  - ③ in real time, on a local production build with a real browser and a stand-in for OpenAI that never answers an image request:
+    - No image finished: the article was saved 270.0 s after the job was created and was on the screen 2 s later, with the reason and the note about 「画像のみ再作成」. That button then made both images.
+    - One of two images finished: the article was saved after 270.0 s with that image, and the message named the other one. 「画像のみ再作成」 made both again.
+  - Late uploads, on a real local server with shortened limits and a stand-in for the storage gateway: a generation and 「画像のみ再作成」 both gave up a slow upload in time, and its image was deleted as soon as the upload ended.
+  - ③ not checked: Vercel, and real OpenAI response times (no paid generation was run).
+  - Nine articles saved locally (five production jobs, four gpt-6.3-astra trials), exported by the code of `main` and by the branch: apart from the new styles and the 要点 title, every byte is the same, and exporting the result again changes nothing.
+  - Rendered in a page that imitates the described theme (numbered H2s, no top margin for an H2 inside a section): the space above FAQ, author and sources goes from 16px to 40px, the same as the other headings, and 要点 is no longer numbered. With a theme that keeps the margin it stays at 57px, not doubled. At a width of 375px nothing overflows.
+  - Every CSS property used is in the list that WordPress core keeps in post content (`wp-includes/kses.php`, checked on 12/25).
+  - Not checked: Aizawa's own site.
 - 12/22 (PR #67 and PR #68), this session:
   - PR #67 head `3e11c22`: lint, typecheck, unit 729 PASS; CI PASS.
   - PR #68 at `7afdd92`, before main was merged in: `npm run quality` (`E2E_PORT=4394`) PASS (integrity 67 files, unit 733, contract 15, coverage, E2E 91, build).
@@ -565,6 +626,7 @@ Customer was told results/operation guidance around 2026-11-18〜19 (external es
 - E2E ran with the container's Chromium rev 1243 through the git-ignored `.verification-files/playwright.local.config.ts` (project config targets the Chrome channel locally / bundled Chromium in CI). CI result must be checked on the PR.
 
 ## 10. Next Recommended Action
+0. 12/25 (section 3i): CodeRabbit review of the open PR, then the merge and the release after the owner's approval. The reply to Aizawa is drafted for the owner and not sent. After the release, watch whether articles are saved without images often: then the text or the images take too long, and the time per step is worth storing.
 0. 12/22 (section 3h): PR #67, the switch to gpt-6.3-astra and PR #68 (要点 setting) are released (section 2).
    - The reply to Aizawa (the answers about 【要点】, the new setting and the model switch) was sent by the owner on 12/22.
    - Production since 22:23 JST: `dpl_FNfsdFzZZrLh3n8pRcdkd2ZE9CSB` (PR #70). Left on purpose: an author heading in a section of its own can show the author twice (section 3h).

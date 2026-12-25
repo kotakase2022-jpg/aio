@@ -36,7 +36,7 @@ describe("image regeneration route", () => {
     const { deleteStoredAssets } = await import("@/lib/server/storage");
     const draft = createSampleDraft({ status: "posted", wordpressPostUrl: "https://wordpress.example.com/post" });
     vi.mocked(getDraft).mockResolvedValue(draft);
-    await regenerateDraftImages({ draft, requests: [{
+    await regenerateDraftImages({ draft, deadlineAt: Date.now() + 120_000, requests: [{
       slot: "featured", replaceImageId: "img-1",
       prompt: "Make the visual more concrete and premium",
     }] });
@@ -48,7 +48,7 @@ describe("image regeneration route", () => {
     const { getDraft, saveDraft } = await import("@/lib/server/drafts");
     const draft = createSampleDraft();
     vi.mocked(getDraft).mockResolvedValue({ ...draft, editedTitle: "Newer saved edit", updatedAt: "2026-11-09T10:00:00Z" });
-    await expect(regenerateDraftImages({ draft, requests: [{
+    await expect(regenerateDraftImages({ draft, deadlineAt: Date.now() + 120_000, requests: [{
       slot: "featured", replaceImageId: "img-1", prompt: "Make the visual more concrete and premium",
     }] })).rejects.toMatchObject({ status: 409 });
     expect(saveDraft).not.toHaveBeenCalled();

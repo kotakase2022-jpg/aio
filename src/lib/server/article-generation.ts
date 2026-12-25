@@ -1,3 +1,4 @@
+import { KEY_TAKEAWAYS_TITLE } from "@/lib/article-block-style";
 import { sanitizeArticleHtml } from "@/lib/article-html";
 import * as cheerio from "cheerio";
 import { appendFaqBlockWhenNeeded, appendManagedSourceBlock, buildPresentedArticleBody } from "@/lib/draft-html";
@@ -19,7 +20,7 @@ import {
 } from "@/lib/article-presentation";
 import { evaluatePublicationReadiness } from "@/lib/publication-quality";
 import { articleGenerationSchema } from "@/lib/server/ai-schemas";
-import { createStructuredResponse } from "@/lib/server/openai";
+import { createStructuredResponse, type OpenAIDeadline } from "@/lib/server/openai";
 import { evaluateArticleQuality } from "@/lib/article-quality";
 import { evaluateFaqQuality } from "@/lib/faq-quality";
 import { evaluateImageAltQuality } from "@/lib/image-alt-quality";
@@ -45,7 +46,10 @@ export type ArticleGenerationPayload = {
 
 const ARTICLE_GENERATION_TIMEOUT_MS = 150_000;
 
-export async function generateAioArticle(payload: ArticleGenerationPayload): Promise<ArticleGenerationResult> {
+export async function generateAioArticle(
+  payload: ArticleGenerationPayload,
+  { deadline }: { deadline?: OpenAIDeadline } = {},
+): Promise<ArticleGenerationResult> {
   const compactPayload = {
     form: compactForm(payload.form),
     fetchedReferences: payload.fetchedReferences.slice(0, 8).map(compactFetchResult),
@@ -124,6 +128,7 @@ export async function generateAioArticle(payload: ArticleGenerationPayload): Pro
       payload: compactPayload,
     }),
     timeoutMs: ARTICLE_GENERATION_TIMEOUT_MS,
+    deadline,
     maxOutputTokens: 16_000,
   });
   const { result, sourceWarnings } = normalizeGeneratedSources(rawResult);
@@ -320,7 +325,7 @@ function placeKeyTakeaways(html: string, takeaways: string[], mode: KeyTakeaways
     return body;
   }
 
-  const block = `<section class="aio-key-takeaways"><h2>要点</h2><ul>${items
+  const block = `<section class="aio-key-takeaways"><p>${KEY_TAKEAWAYS_TITLE}</p><ul>${items
     .map((item) => `<li>${escapeHtml(item)}</li>`)
     .join("")}</ul></section>`;
   const $ = cheerio.load(body, null, false);
